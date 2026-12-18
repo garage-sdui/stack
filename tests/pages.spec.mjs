@@ -94,6 +94,8 @@ test.describe('coverage', () => {
 
 test.describe('the studio', () => {
   test('the list, every screen, and every other page', async ({ page }) => {
+    // About forty pages; under the stack's dev command each one is compiled on its first visit.
+    test.slow();
     await signIn(page, STUDIO, 'Sam');
     const failures = [];
     const top = ['/', ...(await hrefs(page, '/')).filter((h) => !/sign-|api\//.test(h))];

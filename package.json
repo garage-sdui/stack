@@ -14,6 +14,17 @@
     "repos": "node scripts/stack.mjs repos",
     "test": "node --test --test-concurrency=1 tests/api.test.mjs tests/architecture.test.mjs tests/gateway.test.mjs",
     "refresh": "node scripts/stack.mjs refresh",
-    "test:browser": "cd tests && playwright test"
+    "test:browser": "npm --prefix tests run browser",
+    "dev": "node scripts/stack.mjs dev",
+    "debug": "node scripts/stack.mjs debug",
+    "docker:build": "node scripts/stack.mjs build",
+    "docker:up": "node scripts/stack.mjs up",
+    "docker:dev": "node scripts/stack.mjs dev",
+    "docker:debug": "node scripts/stack.mjs debug",
+    "docker:down": "node scripts/stack.mjs down",
+    "docker:reset": "node scripts/stack.mjs reset",
+    "docker:status": "node scripts/stack.mjs status",
+    "docker:logs": "node scripts/stack.mjs logs",
+    "docker:refresh": "node scripts/stack.mjs refresh"
   }
 }

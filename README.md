@@ -5,7 +5,9 @@ and the docs about how the repos fit together. No product code lives here.
 
 ```
 node scripts/stack.mjs build      # packages to the npm registry, images to the image registry (first time: several minutes)
-node scripts/stack.mjs up         # everything, and waits until it is ready
+node scripts/stack.mjs up         # everything, and waits until it is ready   (npm run docker:up)
+node scripts/stack.mjs dev        # the same, with live changes                (npm run docker:dev)
+node scripts/stack.mjs debug      # dev, plus call logging and debugger ports  (npm run docker:debug)
 npm test                          # API, architecture and gateway tests
 npm run test:browser              # pages and flows in a browser (PW_CHANNEL=msedge uses an installed Edge)
 node scripts/stack.mjs refresh graph   # after changing one repo
@@ -19,6 +21,7 @@ Java service outside Docker, Java 21 and Maven (the image build needs neither).
 - [How it is put together](docs/architecture.md)
 - [How a team joins](docs/joining.md)
 - [Working across repos](docs/working-across-repos.md)
+- [Live changes and debugging](docs/debugging.md)
 - [A Spring Boot subgraph](docs/spring-subgraph.md)
 - [What was checked, and what was not](docs/verification.md)
 
