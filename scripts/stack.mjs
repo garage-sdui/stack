@@ -4,8 +4,8 @@
 //   node scripts/stack.mjs infra          start the npm registry and the image registry
 //   node scripts/stack.mjs build [repo…]  publish the packages and build and push the images (all repos, or the ones named)
 //   node scripts/stack.mjs up             start everything, and wait until it is ready
-//   node scripts/stack.mjs dev            the same, with live changes: save a file and the service picks it up
-//   node scripts/stack.mjs debug          dev, plus the calls between services in the logs and a debugger port on each
+//   node scripts/stack.mjs dev [repo…]    the same, with live changes in the repos named (all, if none are)
+//   node scripts/stack.mjs debug [repo…]  dev, plus the calls between services in the logs and debugger ports
 //   node scripts/stack.mjs refresh <repo> build one repo again and replace only its containers
 //   node scripts/stack.mjs down           stop everything (data stays)
 //   node scripts/stack.mjs reset          stop everything and delete its data
@@ -19,7 +19,7 @@
 //
 // --debug on up or dev prints the calls services make to each other (graphql, the default; http; or all):
 // node scripts/stack.mjs dev --debug=all.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,8 +39,8 @@ const repoNames = () => {
 };
 const deployFile = (name) => join(workspace, name, 'deploy', 'compose.yml');
 const devFile = (name) => join(workspace, name, 'deploy', 'compose.dev.yml');
-/** Whether compose lays each repo's deploy/compose.dev.yml over its deploy/compose.yml. */
-let live = false;
+/** The repos whose deploy/compose.dev.yml is laid over their deploy/compose.yml (dev and debug only). */
+let live = new Set();
 
 // A repo's compose.dev.yml names its own files by ${REPO_<NAME>}: REPO_GRAPH, REPO_DOMAIN_VEHICLES, …
 for (const name of repoNames()) process.env[`REPO_${name.toUpperCase().replace(/-/g, '_')}`] = join(workspace, name).replace(/\\/g, '/');
@@ -66,7 +66,10 @@ function permissionsFile() {
   }
   const out = join(stack, '.generated', 'permissions.yml');
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, `# Made by scripts/stack.mjs from the repos' deploy/permissions.json. Do not edit.\nservices:\n  identity:\n    environment:\n      GARAGE_EXTRA_PERMISSIONS: '${JSON.stringify(merged)}'\n`);
+  // A JSON string is a valid YAML string, so no quote in a permission can break the file; $$ keeps compose from
+  // reading a $ as a variable.
+  const value = JSON.stringify(JSON.stringify(merged)).replaceAll('$', '$$$$');
+  writeFileSync(out, `# Made by scripts/stack.mjs from the repos' deploy/permissions.json. Do not edit.\nservices:\n  identity:\n    environment:\n      GARAGE_EXTRA_PERMISSIONS: ${value}\n`);
   return out;
 }
 
@@ -74,7 +77,7 @@ function compose(...args) {
   const repos = repoNames().filter((n) => existsSync(deployFile(n)));
   const files = [
     '-f', join(stack, 'compose', 'base.yml'),
-    ...repos.flatMap((n) => ['-f', deployFile(n), ...(live && existsSync(devFile(n)) ? ['-f', devFile(n)] : [])]),
+    ...repos.flatMap((n) => ['-f', deployFile(n), ...(live.has(n) && existsSync(devFile(n)) ? ['-f', devFile(n)] : [])]),
     '-f', permissionsFile(),
   ];
   return run('docker', ['compose', '-p', project, '--project-directory', stack, ...files, ...args]);
@@ -139,15 +142,23 @@ async function up() {
  * withDebugger each also listens for a debugger, on its own port plus 4000 (the gateway's 5400 → 9400).
  * Stays in the foreground and shows what it copies in; Ctrl+C stops the watching and leaves the stack running.
  */
-async function dev(withDebugger) {
-  live = true;
+async function dev(withDebugger, only) {
+  const liveable = repoNames().filter((n) => existsSync(devFile(n)));
+  const unknown = only.filter((n) => !liveable.includes(n));
+  if (unknown.length) {
+    console.error(`No live changes for ${unknown.join(', ')}. These repos have them: ${liveable.join(', ')}`);
+    process.exit(1);
+  }
+  // Only the repos named run from source; the others run their built images, which need less memory.
+  live = new Set(only.length ? only : liveable);
+  console.log(`Live changes in: ${[...live].join(', ')}`);
   process.env.GARAGE_INSPECT = withDebugger ? '--inspect=0.0.0.0:9229' : '';
   process.env.GARAGE_JAVA_DEBUG = withDebugger ? '-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005' : '';
   process.env.GARAGE_SPRING_LOG = withDebugger ? 'DEBUG' : 'INFO';
   infra();
   compose('up', '-d', '--remove-orphans');
   await ready();
-  const ports = debuggerPorts();
+  const ports = debuggerPorts().filter((p) => live.has(p.repo));
   if (withDebugger && ports.length) {
     console.log('\nDebuggers (attach to localhost on the port; Node: chrome://inspect or VS Code "Attach", Java: "Remote JVM Debug"):');
     for (const { service, port, java } of ports) console.log(`  ${service.padEnd(16)} ${port}${java ? '   (Java)' : ''}`);
@@ -166,7 +177,7 @@ function debuggerPorts() {
       const s = /^ {2}([a-z][a-z0-9-]*):\s*$/.exec(line);
       if (s) service = s[1];
       const p = /127\.0\.0\.1:(\d+):(9229|5005)/.exec(line);
-      if (p && service) found.push({ service, port: Number(p[1]), java: p[2] === '5005' });
+      if (p && service) found.push({ repo: name, service, port: Number(p[1]), java: p[2] === '5005' });
     }
   }
   return found.sort((a, b) => a.port - b.port);
@@ -224,10 +235,10 @@ switch (command) {
     await up();
     break;
   case 'dev':
-    await dev(false);
+    await dev(false, rest);
     break;
   case 'debug':
-    await dev(true);
+    await dev(true, rest);
     break;
   case 'refresh':
     refresh(rest[0]);
@@ -249,7 +260,9 @@ switch (command) {
     for (const name of repoNames()) console.log(`${name.padEnd(18)} ${existsSync(deployFile(name)) ? 'runs: ' + servicesOf(deployFile(name)).join(', ') : '(packages or tooling only)'}`);
     break;
   default:
-    console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 14).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+    // The usage: the comment at the top of this file, from its first line to the second empty one.
+    const lines = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
+    const end = lines.findIndex((l, i) => i > 1 && l.trim() === '//');
+    console.log(lines.slice(0, end).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
     process.exit(command ? 1 : 0);
 }
-void spawn;

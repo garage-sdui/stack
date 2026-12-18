@@ -3,6 +3,15 @@
 Runs the whole product on one computer, from the images the repos build, and holds the tests that cross repos
 and the docs about how the repos fit together. No product code lives here.
 
+Start here: clone this repo into an empty folder, then clone the others next to it.
+
+```
+mkdir garage && cd garage
+git clone https://github.com/garage-sdui/stack.git
+cd stack
+node scripts/clone-all.mjs        # sdk, graph, screens, web, mobile and every domain-* repo (--pull updates them)
+```
+
 ```
 node scripts/stack.mjs build      # packages to the npm registry, images to the image registry (first time: several minutes)
 node scripts/stack.mjs up         # everything, and waits until it is ready   (npm run docker:up)

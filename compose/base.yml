@@ -7,6 +7,7 @@ services:
     user: root
     working_dir: /home/dynamodblocal
     command: -Xmx384m -jar DynamoDBLocal.jar -sharedDb -dbPath ./data
+    mem_limit: 512m
     volumes: [dynamodb-data:/home/dynamodblocal/data]
     ports: ["127.0.0.1:5440:8000"]
 

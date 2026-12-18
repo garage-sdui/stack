@@ -4,7 +4,10 @@ services:
   npm-registry:
     restart: unless-stopped
     image: verdaccio/verdaccio:6
-    mem_limit: 256m
+    # It passes large packages through (Next.js, its compilers) for several builds at once; at 256 MB its heap
+    # ran out and it restarted in the middle of builds.
+    mem_limit: 768m
+    environment: { NODE_OPTIONS: "--max-old-space-size=512" }
     volumes:
       - npm-registry-data:/verdaccio/storage
       - ./verdaccio.yaml:/verdaccio/conf/config.yaml:ro

@@ -1,30 +1,85 @@
 # What was checked, and what was not
 
-Checked on one Windows computer with Docker Desktop, on 18 December 2026. The stack was started with its data deleted first; the tests were run on it, the failures below were fixed, and the full API and browser suites were run again on the final state.
+Checked on one Windows computer with Docker Desktop, on 18 December 2026, and again after a full code review the same day (below). The stack was started with its data deleted first; the tests were run on it, the failures below were fixed, and the full API and browser suites were run again on the final state.
 
 ## Passed
 
 | Where | What | Result |
 |---|---|---|
-| `sdk` | build, unit tests, "every package is ready to publish" | 90 tests: sample 3, tokens 2, kit 13, schema 20, cli 11, renderer 6, registry 30, scaffolder 5 |
-| `graph` | build and tests | 30 tests: gateway 12, subgraph registry 16, identity 2 |
+| `sdk` | build, unit tests, "every package is ready to publish" | 92 tests: sample 3, tokens 2, kit 13, schema 21, cli 11, renderer 6, registry 30, scaffolder 6 |
+| `graph` | build and tests | 33 tests: gateway 15, subgraph registry 16, identity 2 |
 | `screens` | build and tests; the Studio builds inside the image | 15 tests: screen service 12, Studio 3 |
-| `domain-vehicles` | Java build and tests (run inside the image build) | 28 tests: rules 17, graph over HTTP 8, federation 3 |
-| `domain-upkeep` | service tests against its own DynamoDB | 13 tests |
-| `domain-parts` | made by the scaffolder; check and tests | 4 tests, and the scaffolded repo is what the stack ran |
+| `domain-vehicles` | Java build and tests (run inside the image build), and the store against DynamoDB Local | 30 tests: rules 19, graph over HTTP 8, federation 3; plus 3 against DynamoDB Local (`DYNAMO_TEST_ENDPOINT`) |
+| `domain-upkeep` | service tests against its own DynamoDB | 16 tests |
+| `domain-parts` | made by the scaffolder; check and tests | 6 tests, and the scaffolded repo is what the stack ran |
 | Scaffolder, Spring flavour | scaffolded into a scratch folder and built in Docker (the tests run in the build) | passed |
 | `web`, `mobile` | `tsc`, `next build` and `expo export`, inside the image builds | passed |
-| `stack` API tests | 59 tests through the real gateway: 30 (the original platform suite), 13 (gateway: limits, token handling, one subgraph down, a subgraph back at another address…), 16 (the new architecture) | all passed |
+| `stack` API tests | 60 tests through the real gateway: 30 (the original platform suite), 13 (gateway: limits, token handling, one subgraph down, a subgraph back at another address…), 17 (the new architecture) | all passed |
 | `stack` browser tests | 24 in Edge: pages, flows, accessibility (axe, WCAG 2.2 AA), a phone-sized page, the phone app in a browser, and the page of the team that joined later | all passed |
+| `stack dev` and `debug` | every service started from source; a saved change reached the gateway, a team service and the web page in about 3 s; a changed screen was published again; each debugger port answered (Node inspector, Java JDWP); in debug mode the API suite passed, and the browser suite once its longest test was given more time for `next dev` | passed |
 
-The 16 architecture tests are the ones that exist because of the split:
+The 17 architecture tests are the ones that exist because of the split:
 
 - the registry composes the graph and the gateway and screen service read the same one;
 - a check writes nothing; a schema that does not join, removes a field, uses `@override` or touches another team's part is refused;
+- a new screen is checked against the graph as a team's new schema would make it, so one change can add a field and use it;
 - a schema that would break a screen that can still be shown is refused, and the screen's version is named; once nothing shows it, it is accepted;
 - the screen service answers the registry's question only for the platform team;
 - the Spring service answers `_service` and `_entities`, takes only its own token (a person's token and another subgraph's are 401), takes the business from the token, and answers a missing permission with a code;
 - a team made by the scaffolder is in the graph, shows each business its own items, and cannot touch another team's subgraph or screens.
+
+## Code review, 18 December 2026
+
+Two reviews of every repo, side by side: one against the repos' own rules (AGENTS.md, the docs) and common code
+smells, one against the plan. What they found, and what was done:
+
+Fixed, with a test where one could be written:
+
+- **The gateway's query-size check could be made exponentially slow** by fragments that each spread the next one
+  twice. It now stops as soon as a query passes the field limit (test: 30 doubling fragments, refused in under a second).
+- **Tokens kept past their end.** The gateway kept a person's checked token for 30 s and a team's narrowed token for
+  60 s whatever their expiry; now never past it (test).
+- **Retiring a vehicle left its driver stuck** to it: the driver could not be given another vehicle, and the retired
+  one could not be released. Retiring now takes the driver out in the same database write (tests, also against DynamoDB Local).
+- **Managers and drivers searched vehicles differently**, and the driver's search lived in the graph class against
+  the team's own rule. One rule, in the vehicle, used by both. `costPerMile` is shown to managers, as its comment said.
+- **The upkeep and parts services trusted the subgraph completely**, against their AGENTS.md ("check permissions in
+  the graph and again in the service"). The subgraphs now pass the person's permissions; the services check them,
+  and someone who does not manage upkeep sees only their own requests whatever the query asks (tests). The
+  vehicle's list of requests applied no such rule at all; it does now.
+- **Three bookings a day could be beaten** by bookings at the same moment. A count per day is now kept in the same
+  transaction as the booking (test: eight at once, three accepted). Request ids are longer and never overwrite
+  another, and idempotency keys now expire (TTL is turned on).
+- **The parts subgraph put a value from the person into a URL unescaped**, and the service did not bound the page
+  size. Fixed in parts and in the scaffolder's template, so new teams start right (tests).
+- **`garage publish` could leave half of the screens published.** It now checks the schema before writing anything,
+  writes the schema and module files (they only add), then checks every screen and writes all of them or none.
+  It cannot check the screens before the schema: on a fresh stack two teams' screens use each other's fields, and
+  neither could ever publish (seen once, and fixed).
+- **`garage check --remote` checked screens against today's graph**, so a change that adds a field and uses it
+  failed. It now checks against the graph as the change would make it, with the repo's own module files and
+  components (stack test).
+- **CI could not have worked on GitHub:** it wrote the registry address to `~/.npmrc`, which the repo's own
+  `.npmrc` overrides, and the scaffolded repos had no such step at all. The release job would also have published
+  to `localhost` (`publishConfig`) and lacked the permissions to open its pull request. Fixed; jobs that need the
+  company registry are skipped until the organisation sets `NPM_REGISTRY_URL`. Still not run on GitHub.
+- `dev [repo…]` runs only the repos named from source; each repo has `npm run docker:dev` and `docker:debug`.
+- Code owners in every repo and in the scaffolder's templates; memory limits on every service.
+- Smaller ones: the scaffolder misread `--graph-port 5800 fuel`; the stack's help left out a line; a permission
+  with a quote could break the stack's generated file; a trace span could be ended twice; a screen saved through
+  one address was stored under the key in its body; a repeated refusal object, an alias, a misnamed parameter.
+- The npm registry ran out of memory under several builds at once and restarted mid-build; it has more now.
+
+Looked at and left, on purpose:
+
+- `ownOrigin` and `safeNext` are the same in web and the Studio: moving them to the sdk is a package change for
+  two small functions; worth it when a third app needs them.
+- The flag service checks a team's namespace itself instead of using `mayPublish`: using it would add a package to
+  the flag service for one line.
+- Jaeger is always on (256 MB), not behind `--trace`: traces are part of what this shows.
+- The first commits of `domain-upkeep`, `domain-vehicles` and `stack` do not name the Garage commit they started from.
+- The registry's address is still a local one in every `.npmrc`; CI shows the swap to a company registry. Build
+  times are given as rough figures, not measured.
 
 ## Found and fixed on the way
 
@@ -37,12 +92,12 @@ The 16 architecture tests are the ones that exist because of the split:
 ## Not done, or not checked
 
 - **Nothing was deployed**: not to Vercel, not to a cloud. `web/docs/vercel.md` is a plan; the build was checked.
-- **Not tried on a Mac** or in Linux CI. The CI files parse as YAML and follow the commands used here; none has run.
-- **No remote**: every folder is a git repository with no remote. Pushing, and the repository names the whole-product workflow expects (`garage-<folder>`), are to be decided.
+- **Not tried on a Mac** or in Linux CI. The CI files parse as YAML and follow the commands used here; none has run on GitHub yet.
+- **The whole-product workflow** (`e2e.yml`) is started by hand and has not run on GitHub.
 - **The phone app was checked in a browser only**, not in a simulator or on a device.
-- **Watch mode** (edit a file, see it in the running stack) was not rebuilt. `stack.mjs refresh <repo>` rebuilds one repo's image and replaces its containers.
+- **The Java rebuild on save** (`dev domain-vehicles`) is set up but was not run: it builds the image again, and the disk was too full at the time. The VS Code debugger settings in `debugging.md` were not tried in VS Code.
 - **Vehicles' Spring federation is hand-written** and covers `@key` entities; see `spring-subgraph.md` for what it does not cover.
 - **The first build takes several minutes** and needs the network: Maven and npm packages are downloaded. The npm registry caches what it fetches.
 - **Two things a team cannot do alone** are real steps, not hidden ones: permissions (identity) and turning a module on in an app (platform). See `joining.md`.
-- **The Docker disk file was not compacted** (needs an administrator window). It stays large until it is. The WSL crash dumps in `%LOCALAPPDATA%\Temp\wsl-crashes` (about 10 GB, from the full-disk stop) were not deleted: the automated cleanup was refused, and they may be wanted for diagnosis. They can be deleted by hand.
+- **The Docker disk file was not compacted** (needs an administrator window). It stays large until it is. The disk filled a second time during the review's builds and Docker stopped again; the WSL crash dumps (about 10 GB) were deleted with the owner's approval, which gave the builds room.
 - **The original Garage repos were not changed.** `garage-platform`, `garage-vehicles` and `garage-upkeep` keep working as before (their installed packages were deleted to free space: `pnpm install` / `npm install` brings them back), and their Docker data was removed with the stack that used it.

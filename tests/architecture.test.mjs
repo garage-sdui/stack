@@ -51,6 +51,22 @@ describe('the subgraph registry', () => {
     assert.equal((await graph('vera', 'GET', '/graph')).body.subgraphs.find((s) => s.name === 'vehicles').version, mine.version, 'a check writes nothing');
   });
 
+  it("checks a new screen against the graph as it would be with a team's new schema, before either is published", async () => {
+    // The parts team adds a field, and a screen that uses it, in one change. Against today's graph the screen is
+    // wrong; against the graph the registry's check answers with, it is right. Nothing is written.
+    const parts = (await graph('sam', 'GET', '/graph')).body.subgraphs.find((s) => s.name === 'parts');
+    const sdl = parts.sdl.replace(/name: String!/, 'name: String!\n  sku: String');
+    const check = await graph('sam', 'POST', '/graph/parts/check', { sdl, url: parts.url });
+    assert.equal(check.status, 200, text(check.body));
+    assert.match(check.body.publicSdl, /sku: String/);
+    const file = { id: 'parts.home', title: 'Parts', query: 'query { items(first: 1) { rows { id sku } next } }', layout: { root: 'h', elements: { h: { type: 'Heading', props: { text: 'Parts' } } } } };
+    const today = await screens('sam', 'POST', '/check', { file });
+    assert.match(text(today.body.problems), /sku/, 'today the field does not exist');
+    const proposed = await screens('sam', 'POST', '/check', { file, graph: check.body.publicSdl });
+    assert.deepEqual(proposed.body.problems, [], text(proposed.body));
+    assert.equal((await graph('sam', 'GET', '/graph')).body.subgraphs.find((s) => s.name === 'parts').version, parts.version, 'a check writes nothing');
+  });
+
   it('refuses a schema that does not join the others, and says where', async () => {
     const mine = (await graph('uma', 'GET', '/graph')).body.subgraphs.find((s) => s.name === 'upkeep');
     // Vehicle.name is a String in the vehicles subgraph; this says it is an Int.

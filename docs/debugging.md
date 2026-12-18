@@ -5,8 +5,12 @@ Three ways to run the stack, all from this folder:
 | Command | npm script | What runs |
 | --- | --- | --- |
 | `node scripts/stack.mjs up` | `npm run docker:up` | the built images, as they would be deployed |
-| `node scripts/stack.mjs dev` | `npm run docker:dev` | the same services, rebuilt from your files as you save them |
-| `node scripts/stack.mjs debug` | `npm run docker:debug` | `dev`, plus call logging and a debugger port on each service |
+| `node scripts/stack.mjs dev [repo…]` | `npm run docker:dev` | the same services; the repos named (all, if none) run from your files as you save them |
+| `node scripts/stack.mjs debug [repo…]` | `npm run docker:debug` | `dev`, plus call logging and a debugger port on each service |
+
+Name the repos you are working on, and only those run from your files; the others run their built images, which
+need far less memory (about 5 GB with every repo live, about 2 GB with none). From inside a repo,
+`npm run docker:dev` and `npm run docker:debug` do the same for that repo: `node scripts/stack.mjs dev domain-upkeep`.
 
 `dev` and `debug` start everything, wait until it is ready, then stay in the foreground and watch your files.
 Ctrl+C stops the watching; the stack keeps running. `up` puts the built images back.
