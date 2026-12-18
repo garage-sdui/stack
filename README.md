@@ -1,0 +1,26 @@
+# stack
+
+Runs the whole product on one computer, from the images the repos build, and holds the tests that cross repos
+and the docs about how the repos fit together. No product code lives here.
+
+```
+node scripts/stack.mjs build      # packages to the npm registry, images to the image registry (first time: several minutes)
+node scripts/stack.mjs up         # everything, and waits until it is ready
+npm test                          # API, architecture and gateway tests
+npm run test:browser              # pages and flows in a browser (PW_CHANNEL=msedge uses an installed Edge)
+node scripts/stack.mjs refresh graph   # after changing one repo
+node scripts/stack.mjs down | reset | status | logs [service] | repos
+```
+
+The repos sit next to this folder (`../graph`, `../web`, `../domain-vehicles`, …). A repo with a
+`deploy/compose.yml` takes part; `domain-*` repos are found by name. Needs Docker, Node 24+ and, to build the
+Java service outside Docker, Java 21 and Maven (the image build needs neither).
+
+- [How it is put together](docs/architecture.md)
+- [How a team joins](docs/joining.md)
+- [Working across repos](docs/working-across-repos.md)
+- [A Spring Boot subgraph](docs/spring-subgraph.md)
+- [What was checked, and what was not](docs/verification.md)
+
+Web http://127.0.0.1:5200 · Studio http://127.0.0.1:5300 · phone app (browser) http://127.0.0.1:5250 · traces http://127.0.0.1:16686 · packages http://127.0.0.1:4873.
+Sign in as Dana (manager, Northside), Lee (driver), Priya (manager, Harbor), Sam (publishes for every team), Vera or Uma (one team's editor).

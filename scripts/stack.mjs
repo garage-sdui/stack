@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+// Runs the whole product on this computer, from the images the repos build.
+//
+//   node scripts/stack.mjs infra          start the npm registry and the image registry
+//   node scripts/stack.mjs build [repo…]  publish the packages and build and push the images (all repos, or the ones named)
+//   node scripts/stack.mjs up             start everything, and wait until it is ready
+//   node scripts/stack.mjs refresh <repo> build one repo again and replace only its containers
+//   node scripts/stack.mjs down           stop everything (data stays)
+//   node scripts/stack.mjs reset          stop everything and delete its data
+//   node scripts/stack.mjs status         what is running
+//   node scripts/stack.mjs logs [service]
+//   node scripts/stack.mjs repos          which repos were found, and what each one starts
+//
+// The repos sit next to this one (../graph, ../web, ../domain-vehicles, …). A repo takes part by having a
+// deploy/compose.yml; a new domain repo is found by its name, domain-*, so joining needs no change here.
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const stack = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const workspace = resolve(stack, '..');
+const win = process.platform === 'win32';
+// npm and npx are scripts on Windows and need a shell; docker is a program, and a shell would read the | in its arguments.
+const shellFor = (command) => win && ['npm', 'npx'].includes(command);
+const project = 'garage';
+
+/** The order matters for build: packages first, then what installs them. */
+const platformRepos = ['sdk', 'graph', 'screens', 'web', 'mobile'];
+const repoNames = () => {
+  const domains = readdirSync(workspace).filter((d) => d.startsWith('domain-') && existsSync(join(workspace, d, 'package.json'))).sort();
+  return [...platformRepos, ...domains].filter((name) => existsSync(join(workspace, name)));
+};
+const deployFile = (name) => join(workspace, name, 'deploy', 'compose.yml');
+const run = (command, args, options = {}) => {
+  const r = spawnSync(command, args, { stdio: 'inherit', shell: shellFor(command), ...options });
+  if (r.status !== 0) {
+    console.error(`✗ ${command} ${args.join(' ')} failed${options.cwd ? ` in ${options.cwd}` : ''}`);
+    process.exit(r.status ?? 1);
+  }
+};
+const capture = (command, args, options = {}) => spawnSync(command, args, { encoding: 'utf8', shell: shellFor(command), ...options });
+
+/**
+ * What each kind of person may do in a domain's own area. A real identity provider decides that; the stand-in used
+ * here is told by the stack, from each domain repo's deploy/permissions.json: {"manager": ["parts:read"], …}.
+ */
+function permissionsFile() {
+  const merged = {};
+  for (const name of repoNames()) {
+    const file = join(workspace, name, 'deploy', 'permissions.json');
+    if (!existsSync(file)) continue;
+    for (const [role, list] of Object.entries(JSON.parse(readFileSync(file, 'utf8')))) merged[role] = [...new Set([...(merged[role] ?? []), ...list])];
+  }
+  const out = join(stack, '.generated', 'permissions.yml');
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, `# Made by scripts/stack.mjs from the repos' deploy/permissions.json. Do not edit.\nservices:\n  identity:\n    environment:\n      GARAGE_EXTRA_PERMISSIONS: '${JSON.stringify(merged)}'\n`);
+  return out;
+}
+
+function compose(...args) {
+  const files = ['-f', join(stack, 'compose', 'base.yml'), ...repoNames().filter((n) => existsSync(deployFile(n))).flatMap((n) => ['-f', deployFile(n)]), '-f', permissionsFile()];
+  return run('docker', ['compose', '-p', project, '--project-directory', stack, ...files, ...args]);
+}
+
+function infra() {
+  run('docker', ['compose', '-f', join(stack, 'infra', 'docker-compose.yml'), 'up', '-d', '--wait']);
+  console.log('✓ npm registry on http://localhost:4873, image registry on localhost:5001');
+}
+
+/** Publishes the components a domain repo draws in the apps, once per version. */
+function publishComponents(name) {
+  const dir = join(workspace, name, 'components');
+  const file = join(dir, 'package.json');
+  if (!existsSync(file)) return;
+  const pkg = JSON.parse(readFileSync(file, 'utf8'));
+  const known = capture('npm', ['view', `${pkg.name}@${pkg.version}`, 'version', '--registry', 'http://localhost:4873/']);
+  if (known.status === 0 && known.stdout.trim() === pkg.version) return console.log(`· ${pkg.name}@${pkg.version} is already published`);
+  run('npm', ['run', 'components:index'], { cwd: join(workspace, name) });
+  run('npm', ['publish', '--registry', 'http://localhost:4873/'], { cwd: dir });
+  console.log(`✓ ${pkg.name}@${pkg.version} published`);
+}
+
+function build(only) {
+  const names = repoNames().filter((n) => only.length === 0 || only.includes(n));
+  infra();
+  // Packages first: every repo after the sdk installs from the registry.
+  if (names.includes('sdk')) {
+    run('npx', ['-y', 'pnpm@12.26.0', 'install'], { cwd: join(workspace, 'sdk') });
+    run('npx', ['-y', 'pnpm@12.26.0', 'run', 'release'], { cwd: join(workspace, 'sdk') });
+  }
+  for (const name of names.filter((n) => n.startsWith('domain-'))) publishComponents(name);
+  for (const name of names) {
+    if (name === 'sdk') continue;
+    const manifest = JSON.parse(readFileSync(join(workspace, name, 'package.json'), 'utf8'));
+    if (!manifest.scripts?.image) continue;
+    console.log(`\n== image: ${name}`);
+    run('npm', ['run', 'image'], { cwd: join(workspace, name) });
+  }
+}
+
+/** After changing one repo: build its images again and replace only its containers. */
+function refresh(name) {
+  if (!name || !repoNames().includes(name) || !existsSync(deployFile(name))) {
+    console.error(`Say which repo runs here: ${repoNames().filter((n) => existsSync(deployFile(n))).join(', ')}`);
+    process.exit(1);
+  }
+  build([name]);
+  const services = servicesOf(deployFile(name));
+  compose('up', '-d', '--no-deps', ...services);
+  console.log(`✓ ${name} replaced: ${services.join(', ')}`);
+}
+
+async function up() {
+  infra();
+  compose('up', '-d', '--remove-orphans');
+  await ready();
+}
+
+/** Waits until every service is healthy and every one-off job (seed, publish) has finished well. */
+async function ready(timeoutMs = 6 * 60_000) {
+  const until = Date.now() + timeoutMs;
+  let last = '';
+  while (Date.now() < until) {
+    const r = capture('docker', ['ps', '-a', '--filter', `label=com.docker.compose.project=${project}`, '--format', '{{.Names}}|{{.Status}}']);
+    const rows = r.stdout.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => line.split('|'));
+    const waiting = rows.filter(([, status]) => !(/\(healthy\)/.test(status) || /^Exited \(0\)/.test(status) || (/^Up/.test(status) && !/health/.test(status))));
+    const failed = rows.filter(([, status]) => /^Exited \([1-9]/.test(status));
+    if (failed.length) {
+      console.error(`✗ ${failed.map(([n]) => n).join(', ')} stopped with an error. Try: node scripts/stack.mjs logs ${failed[0][0].replace(/^garage-|-1$/g, '')}`);
+      process.exit(1);
+    }
+    if (rows.length > 0 && waiting.length === 0) return console.log(`✓ ${rows.length} containers are ready.\n  web http://127.0.0.1:5200   studio http://127.0.0.1:5300   phone app http://127.0.0.1:5250\n  traces http://127.0.0.1:16686   packages http://127.0.0.1:4873`);
+    const now = waiting.map(([n]) => n).join(', ');
+    if (now !== last) console.log(`… waiting for ${now}`);
+    last = now;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  console.error(`✗ Not ready after ${timeoutMs / 60_000} minutes: ${last}`);
+  process.exit(1);
+}
+
+/** The names under `services:` in a compose file. */
+function servicesOf(file) {
+  const lines = readFileSync(file, 'utf8').split('\n');
+  const start = lines.findIndex((l) => /^services:\s*$/.test(l));
+  const names = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line) && !/^\s*#/.test(line)) break;
+    const m = /^ {2}([a-z][a-z0-9-]*):\s*$/.exec(line);
+    if (m) names.push(m[1]);
+  }
+  return names;
+}
+
+const [command, ...rest] = process.argv.slice(2);
+switch (command) {
+  case 'infra':
+    infra();
+    break;
+  case 'build':
+    build(rest);
+    break;
+  case 'up':
+    await up();
+    break;
+  case 'refresh':
+    refresh(rest[0]);
+    break;
+  case 'down':
+    compose('down', '--remove-orphans');
+    break;
+  case 'reset':
+    compose('down', '--remove-orphans', '--volumes');
+    break;
+  case 'status':
+    compose('ps', '-a');
+    break;
+  case 'logs':
+    compose('logs', '--tail', '80', ...rest);
+    break;
+  case 'repos':
+    for (const name of repoNames()) console.log(`${name.padEnd(18)} ${existsSync(deployFile(name)) ? 'runs: ' + servicesOf(deployFile(name)).join(', ') : '(packages or tooling only)'}`);
+    break;
+  default:
+    console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 12).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+    process.exit(command ? 1 : 0);
+}
+void spawn;
