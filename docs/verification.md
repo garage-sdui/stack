@@ -92,7 +92,9 @@ Looked at and left, on purpose:
 ## Not done, or not checked
 
 - **Nothing was deployed**: not to Vercel, not to a cloud. `web/docs/vercel.md` is a plan; the build was checked.
-- **Not tried on a Mac** or in Linux CI. The CI files parse as YAML and follow the commands used here; none has run on GitHub yet.
+- **Not tried on a Mac.** On GitHub (Linux), CI has run for every repo: the sdk's check (build, 92 tests, ready to
+  publish) and the vehicles Java tests (33, with DynamoDB Local) passed; the jobs that need the company npm
+  registry are skipped until the organisation sets `NPM_REGISTRY_URL` and `NPM_TOKEN`, so they have not run.
 - **The whole-product workflow** (`e2e.yml`) is started by hand and has not run on GitHub.
 - **The phone app was checked in a browser only**, not in a simulator or on a device.
 - **The Java rebuild on save** (`dev domain-vehicles`) is set up but was not run: it builds the image again, and the disk was too full at the time. The VS Code debugger settings in `debugging.md` were not tried in VS Code.
