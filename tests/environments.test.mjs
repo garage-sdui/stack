@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, it, after } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const URLS = { dev: 'http://127.0.0.1:5410', staging: 'http://127.0.0.1:5411', prod: 'http://127.0.0.1:5412' };
@@ -39,11 +39,14 @@ const liveOf = async (env) => (await api(env, 'GET', '/live?module=vehicles')).j
 const versionsOf = async (env) => (await api(env, 'GET', `/screens/${KEY}`)).json.versions ?? [];
 
 describe('environments', { skip }, () => {
+  // Production keeps every version it was given (it refuses to delete one), so a run starts and ends with the screen taken down there.
+  const takeDown = async () => {
+    for (const env of ['staging', 'prod']) await api(env, 'POST', `/screens/${KEY}/unpublish`, {});
+  };
+  before(takeDown);
   after(async () => {
-    for (const env of ['staging', 'prod']) {
-      await api(env, 'POST', `/screens/${KEY}/unpublish`, {});
-      await api(env, 'DELETE', `/screens/${KEY}?note=test`);
-    }
+    await takeDown();
+    for (const env of ['staging']) await api(env, 'DELETE', `/screens/${KEY}?note=test`);
     await api('dev', 'POST', '/releases', { file: original });
   });
 
@@ -69,7 +72,7 @@ describe('environments', { skip }, () => {
     const staging = await liveOf('staging');
     assert.equal(staging.hash, dev.hash);
     assert.equal((await versionsOf('staging')).find((v) => v.hash === dev.hash).promotedFrom.env, 'dev');
-    assert.equal((await api('prod', 'GET', `/screens/${KEY}`)).status, 404, 'production has not got it yet');
+    assert.equal(await liveOf('prod'), undefined, 'production has not got it yet');
     assert.match(garage('promote', '--from', 'dev', '--to', 'staging', KEY), /Nothing to promote/);
   });
 
@@ -77,23 +80,29 @@ describe('environments', { skip }, () => {
     const out = garage('promote', '--from', 'staging', '--to', 'prod', KEY);
     assert.match(out, /live in prod/, out);
     assert.equal((await liveOf('prod')).hash, (await liveOf('dev')).hash);
-    const created = await api('prod', 'POST', '/screens', { file: file('Typed in production') });
-    assert.equal(created.status, 403, 'a screen cannot be made in production by hand');
-    assert.equal((await api('prod', 'POST', `/screens/${KEY}/save`, { file: file('Typed in production'), baseVersion: 1 })).status, 403);
+    // There is no way to make or save a screen by hand, here or anywhere: a merge releases it.
+    assert.equal((await api('prod', 'POST', '/screens', { file: file('Typed in production') })).status, 404);
+    assert.equal((await api('prod', 'POST', `/screens/${KEY}/save`, { file: file('Typed in production'), baseVersion: 1 })).status, 404);
+    assert.equal((await api('prod', 'DELETE', `/screens/${KEY}`)).status, 403, 'and a version in production is never deleted');
   });
 
   it('rolls production back without touching staging, and refuses a retired version', async () => {
+    const firstHash = (await liveOf('prod')).hash;
     const second = await api('dev', 'POST', '/releases', { file: file('Env demo two') });
     assert.equal(second.json.result, 'created');
     garage('promote', '--from', 'dev', '--to', 'staging', KEY);
     garage('promote', '--from', 'staging', '--to', 'prod', KEY);
     assert.equal((await liveOf('prod')).hash, second.json.hash);
-    const before = (await versionsOf('prod')).find((v) => v.hash !== second.json.hash).hash;
     const back = garage('rollback', KEY, '--env', 'prod');
-    assert.match(back, /back on version 1/, back);
-    assert.equal((await liveOf('prod')).hash, before);
+    assert.match(back, /is back on version \d+/, back);
+    assert.equal((await liveOf('prod')).hash, firstHash);
     assert.equal((await liveOf('staging')).hash, second.json.hash, 'staging keeps the new version');
-    assert.equal((await api('prod', 'POST', `/screens/${KEY}/retire`, { version: 1 })).status, 422, 'the live version cannot be retired');
+    const liveVersion = (await api('prod', 'GET', `/screens/${KEY}`)).json.meta.liveVersion;
+    assert.equal((await api('prod', 'POST', `/screens/${KEY}/retire`, { version: liveVersion })).status, 422, 'the live version cannot be retired');
+    const other = (await versionsOf('prod')).find((v) => v.version !== liveVersion && v.status !== 'retired');
+    assert.equal((await api('prod', 'POST', `/screens/${KEY}/retire`, { version: other.version })).status, 200);
+    const refused = garage('rollback', KEY, '--env', 'prod', '--to', String(other.version));
+    assert.match(refused, new RegExp(`version ${other.version} is retired`), refused);
   });
 
   it('rolls a promotion out to a share, widens it, stops another, and leaves live alone until told', async () => {

@@ -103,3 +103,28 @@ Looked at and left, on purpose:
 - **Two things a team cannot do alone** are real steps, not hidden ones: permissions (identity) and turning a module on in an app (platform). See `joining.md`.
 - **The Docker disk file was not compacted** (needs an administrator window). It stays large until it is. The disk filled a second time during the review's builds and Docker stopped again; the WSL crash dumps (about 10 GB) were deleted with the owner's approval, which gave the builds room.
 - **The original Garage repos were not changed.** `garage-platform`, `garage-vehicles` and `garage-upkeep` keep working as before (their installed packages were deleted to free space: `pnpm install` / `npm install` brings them back), and their Docker data was removed with the stack that used it.
+
+# Part 2 (19 December 2026): contracts, environments, previews, team components in the apps
+
+Checked on the same computer after a full reset: every image built from the repos' files, the stack started with `up --envs` (24 containers, staging and production included), then the suites run. A fresh reviewer read the whole change; its findings were fixed with a failing test first, and the suites were run again.
+
+| Where | What | Result |
+|---|---|---|
+| `sdk` | build and unit tests | contracts 10, screen-schema 35, cli 23, registry 56 (and the same files against DynamoDB Local when `DYNAMODB_ENDPOINT` is set: 69 before the review fixes), renderer 7, components-web 3, kit 13, sample 3, tokens 2, scaffolder |
+| `screens` | build and tests | screen service 39, Studio 15 |
+| `web` | `tsc`, `next build`, Storybook build, tests | 16 (the component list, the preview space name, the import rule and the index of team components) |
+| `mobile` | `tsc` and the script tests | 11 |
+| `domain-*` | `garage check` against the contracts | passed |
+| `stack` API tests | 73 through the real gateway, among them: the component list an app sends and an older app that sends none, a screen naming a component with no contract, a report from a screen logged with the team that owns it, and the environments | all passed |
+| `stack` environments | `garage diff`, `promote`, `rollback` and `rollout` against dev, staging and production, with the real command line: the same hash on promotion, a rollout widened and stopped, production refusing to make, save or delete a screen, no preview spaces in production, and a team unable to close another's space | all passed, repeatable |
+| `stack` browser tests | 31 in Edge, among them: a team component drawn in the website, a preview space (banner, other screens untouched, leaving it, a space that is not there), the component stories (with axe), and the Studio opening a pull request as a branch in a clone, a release making it live and a rollback | all passed |
+
+## Not checked
+
+- **The GitHub workflows** (`ci`, `release`, `promote`, `preview` in every repo) are written and parse as YAML, but nothing here can run them: they need a company npm registry and the addresses of the environments.
+- **A real pull request from Studio.** Locally it commits on a branch in a clone (`stack/.generated/repos`); the GitHub path is tested with a recorded exchange, not against GitHub.
+- **Mobile previews and mobile error reports** were checked by `tsc` only; the phone app's web build ran in the browser tests, not a phone.
+- **The split of a rollout across people** is covered by the registry's share tests, not end to end.
+- **Teams on GitHub** (`@garage-sdui/vehicles` and so on, which `CODEOWNERS` names) do not exist yet.
+- **Known and left:** the website shows a preview banner in production although production ignores the space; the older `garage publish` (without `--env`) does not record where a version came from; deleting old versions is left open on purpose.
+
