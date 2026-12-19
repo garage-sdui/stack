@@ -18,6 +18,8 @@ const api = async (method, path, body) => {
   const r = await fetch(`${SCREENS}/registry${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${await bearer()}` }, ...(body && { body: JSON.stringify(body) }) });
   return { status: r.status, json: await r.json().catch(() => ({})) };
 };
+/** The banner that says a preview space is on (other parts of a page are live regions too). */
+const banner = (page) => page.getByRole('status').filter({ hasText: 'Preview:' });
 const signIn = async (page, name) => {
   await page.goto(`${WEB}/sign-in`);
   await page.getByRole('button', { name: new RegExp(`Sign in as ${name}`) }).click();
@@ -37,18 +39,18 @@ test.describe('a preview space', () => {
     await page.goto(`${WEB}/vehicles/help?preview=${SPACE}`);
     await expect(page).toHaveURL(`${WEB}/vehicles/help`);
     await expect(page.getByRole('heading', { name: 'Help, in preview' })).toBeVisible();
-    await expect(page.getByRole('status')).toContainText(SPACE);
+    await expect(banner(page)).toContainText(SPACE);
     mkdirSync(join(here, 'test-results', 'preview'), { recursive: true });
     await page.screenshot({ path: join(here, 'test-results', 'preview', 'help.png'), fullPage: true });
 
     await page.goto(`${WEB}/vehicles/list`);
     await expect(page.getByRole('link', { name: '2013 Ford F-150' })).toBeVisible();
-    await expect(page.getByRole('status')).toContainText(SPACE);
+    await expect(banner(page)).toContainText(SPACE);
 
     await page.getByRole('link', { name: 'Leave the preview' }).click();
     await page.goto(`${WEB}/vehicles/help`);
     await expect(page.getByRole('heading', { name: 'Help', exact: true })).toBeVisible();
-    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(banner(page)).toHaveCount(0);
   });
 
   test('someone who did not ask for the space sees the live screen', async ({ browser }) => {
@@ -66,7 +68,7 @@ test.describe('a preview space', () => {
     await expect(page.getByRole('heading', { name: 'Help', exact: true })).toBeVisible();
     await page.goto(`${WEB}/vehicles/help?preview=..%2F..%2Fetc`);
     await expect(page.getByRole('heading', { name: 'Help', exact: true })).toBeVisible();
-    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(banner(page)).toHaveCount(0);
     await page.goto(`${WEB}/vehicles/help?preview=off`);
   });
 

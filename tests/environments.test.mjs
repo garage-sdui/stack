@@ -96,6 +96,38 @@ describe('environments', { skip }, () => {
     assert.equal((await api('prod', 'POST', `/screens/${KEY}/retire`, { version: 1 })).status, 422, 'the live version cannot be retired');
   });
 
+  it('rolls a promotion out to a share, widens it, stops another, and leaves live alone until told', async () => {
+    const meta = async (env) => (await api(env, 'GET', `/screens/${KEY}`)).json.meta;
+    const hashes = async (env) => Object.fromEntries((await versionsOf(env)).map((v) => [v.version, v.hash]));
+    const base = await api('dev', 'POST', '/releases', { file: file('Rollout base') });
+    garage('promote', '--from', 'dev', '--to', 'staging', KEY);
+    const stagingBase = (await meta('staging')).liveVersion;
+    const next = await api('dev', 'POST', '/releases', { file: file('Rollout next') });
+    const out = garage('promote', '--from', 'dev', '--to', 'staging', '--percent', '50', KEY);
+    assert.match(out, /rolling out to 50% in staging/, out);
+    let m = await meta('staging');
+    assert.equal(m.liveVersion, stagingBase, 'everyone is still on the old version');
+    assert.equal(m.rolling.percent, 50);
+    assert.equal((await hashes('staging'))[m.rolling.version], next.json.hash);
+    assert.match(garage('rollout', KEY, '--env', 'staging', '--percent', '90'), /rolling out to 90%/);
+    assert.equal((await meta('staging')).rolling.percent, 90);
+    assert.match(garage('rollout', KEY, '--env', 'staging', '--percent', '100'), /is live for everyone/);
+    m = await meta('staging');
+    assert.equal(m.rolling, undefined);
+    assert.equal((await hashes('staging'))[m.liveVersion], next.json.hash);
+    // A second rollout, stopped: everyone stays where they were.
+    await api('dev', 'POST', '/releases', { file: file('Rollout last') });
+    garage('promote', '--from', 'dev', '--to', 'staging', '--percent', '10', KEY);
+    const live = (await meta('staging')).liveVersion;
+    assert.ok((await meta('staging')).rolling, 'a rollout is on');
+    assert.match(garage('rollout', KEY, '--env', 'staging', '--stop'), /the rollout is stopped/);
+    m = await meta('staging');
+    assert.equal(m.rolling, undefined);
+    assert.equal(m.liveVersion, live);
+    assert.match(garage('rollout', KEY, '--env', 'staging', '--stop'), /Nothing is rolling out/);
+    void base;
+  });
+
   it('refuses a promotion whose file does not match its hash, and one that would not work there', async () => {
     const bad = await api('staging', 'POST', '/releases', { file: file('x'), hash: `sha256:${'0'.repeat(64)}` });
     assert.equal(bad.status, 422);

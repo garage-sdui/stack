@@ -73,7 +73,18 @@ function permissionsFile() {
   return out;
 }
 
+/** A clone of each domain repo, for the Studio to commit on a branch in (it has no GitHub here). Made once, from the repo next to this one. */
+function studioClones() {
+  const dir = join(stack, '.generated', 'repos');
+  mkdirSync(dir, { recursive: true });
+  for (const name of repoNames().filter((n) => n.startsWith('domain-') && existsSync(join(workspace, n, '.git')) && !existsSync(join(dir, n, '.git')))) {
+    run('git', ['clone', '--quiet', '--local', join(workspace, name), join(dir, name)]);
+  }
+  process.env.GARAGE_REPOS_DIR = dir;
+}
+
 function compose(...args) {
+  studioClones();
   const repos = repoNames().filter((n) => existsSync(deployFile(n)));
   const files = [
     '-f', join(stack, 'compose', 'base.yml'),

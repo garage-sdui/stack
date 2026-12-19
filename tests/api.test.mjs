@@ -1,5 +1,6 @@
 // Runs against the stack in Docker (node scripts/stack.mjs up first). Talks to the gateway the way the apps do.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { before, describe, it } from 'node:test';
 import { resetTestData } from './reset-data.mjs';
 
@@ -137,7 +138,7 @@ describe('the platform', () => {
 
   it('keeps one team from publishing for another', async () => {
     const t = (await (await fetch(`${IDENTITY}/service-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: 'team-upkeep', secret: 'local-team-secret' }) })).json()).token;
-    const r = await fetch(`${SCREENS}/registry/screens`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` }, body: JSON.stringify({ file: { id: 'vehicles.sneaky', title: 'x', layout: { root: 'a', elements: { a: { type: 'Text', props: { text: 'x' } } } } } }) });
+    const r = await fetch(`${SCREENS}/registry/releases`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` }, body: JSON.stringify({ file: { id: 'vehicles.sneaky', title: 'x', layout: { root: 'a', elements: { a: { type: 'Text', props: { text: 'x' } } } } } }) });
     assert.equal(r.status, 403);
   });
 
@@ -373,11 +374,11 @@ describe('the platform', () => {
     file.layout.elements.a = { type: 'vehicles.NoSuchCard', props: { vin: 'X' } };
     const r = await reg('vera', 'POST', '/check', { file });
     assert.equal(r.status, 200);
-    assert.match(JSON.stringify(r.body.problems), /unknown component "vehicles\.NoSuchCard"/);
+    assert.match(r.body.problems.join('\n'), /unknown component "vehicles\.NoSuchCard"/);
     file.layout.elements.a = { type: 'vehicles.VinCard', props: { vin: 'X', colour: 'red' } };
-    assert.match(JSON.stringify((await reg('vera', 'POST', '/check', { file })).body.problems), /colour: unknown prop/);
+    assert.match((await reg('vera', 'POST', '/check', { file })).body.problems.join('\n'), /colour: unknown prop/);
     file.layout.elements.a = { type: 'vehicles.VinCard', props: {} };
-    assert.match(JSON.stringify((await reg('vera', 'POST', '/check', { file })).body.problems), /vin: required/);
+    assert.match((await reg('vera', 'POST', '/check', { file })).body.problems.join('\n'), /vin: required/);
   });
 
   it('lets someone with view access preview and check a screen, but not save or publish', async () => {
@@ -391,6 +392,37 @@ describe('the platform', () => {
     const publish = await reg('dana', 'POST', '/screens/vehicles.help/publish', { version: 1 });
     assert.equal(publish.status, 403);
     assert.match(publish.body.message, /permission to publish/);
+    const release = await reg('dana', 'POST', '/releases', { file });
+    assert.equal(release.status, 403);
+  });
+
+  it('has no way to make or save a screen except a release, which a merge sends', async () => {
+    const file = (await reg('sam', 'GET', '/screens/vehicles.help')).body.versions[0].file;
+    assert.equal((await reg('vera', 'POST', '/screens', { file })).status, 404);
+    assert.equal((await reg('vera', 'POST', '/screens/vehicles.help/save', { file, baseVersion: 1 })).status, 404);
+  });
+
+  const REPORT = 'mutation($input: ClientErrorInput!, $ctx: ClientContext!) { reportClientError(input: $input, ctx: $ctx) }';
+  it('logs an error a screen reports with the team that owns the screen', async () => {
+    const message = `Test report ${Date.now()}`;
+    const r = await gql('dana', REPORT, { input: { screen: 'vehicles.detail', element: 'vin', message }, ctx });
+    assert.equal(r.body.data?.reportClientError, true, JSON.stringify(r.body));
+    const logs = spawnSync('docker', ['logs', 'garage-screens-1', '--since', '2m'], { encoding: 'utf8' });
+    const line = `${logs.stdout}${logs.stderr}`.split('\n').find((l) => l.includes(message));
+    assert.ok(line, 'the report is in the screen service log');
+    const entry = JSON.parse(line);
+    assert.equal(entry['garage.owner'], 'team-vehicles');
+    assert.equal(entry['garage.module'], 'vehicles');
+    assert.equal(entry.element, 'vin');
+  });
+
+  it('refuses a report that is too big, or about no screen', async () => {
+    const big = await gql('dana', REPORT, { input: { screen: 'vehicles.detail', message: 'x'.repeat(3000) }, ctx });
+    assert.equal(big.body.errors?.[0]?.extensions?.code, 'BAD_REQUEST');
+    assert.match(big.body.errors[0].message, /2 KB/);
+    const nothing = await gql('dana', REPORT, { input: { screen: '../x', message: 'm' }, ctx });
+    assert.equal(nothing.body.errors?.[0]?.extensions?.code, 'BAD_REQUEST');
+    assert.equal((await gql(null, REPORT, { input: { screen: 'vehicles.detail', message: 'm' }, ctx })).body.data?.reportClientError ?? null, null, 'nobody signed in, nothing logged');
   });
 
   it('serves the website and the studio, and signs in', async () => {

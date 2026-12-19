@@ -1,5 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { resetTestData } from './reset-data.mjs';
 
 test.beforeAll(async () => { await resetTestData(); });
@@ -8,6 +11,12 @@ const WEB = 'http://127.0.0.1:5200';
 const STUDIO = 'http://127.0.0.1:5300';
 const FLAGS = 'http://127.0.0.1:5420';
 const PHONE = 'http://127.0.0.1:5250';
+const here = dirname(fileURLToPath(import.meta.url));
+// What a merge does in CI: release the file to dev, as the team's service account.
+const release = async (file) => {
+  const t = (await (await fetch('http://127.0.0.1:5430/service-token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: 'team-vehicles', secret: 'local-team-secret' }) })).json()).token;
+  return (await fetch('http://127.0.0.1:5410/registry/releases', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` }, body: JSON.stringify({ file, provenance: { repo: 'garage-sdui/domain-vehicles', commit: 'abcdef1' } }) })).json();
+};
 
 const signIn = async (page, base, name) => {
   await page.goto(`${base}/sign-in`);
@@ -98,7 +107,7 @@ test.describe('the website', () => {
 });
 
 test.describe('the studio', () => {
-  test('a team publishes a change with no deploy, and rolls it back', async ({ page, browser }) => {
+  test('a change in the studio is a pull request; a merge releases it; a team rolls it back', async ({ page, browser }) => {
     await signIn(page, STUDIO, 'Vera');
     await page.getByRole('link', { name: 'vehicles.help', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'vehicles.help' })).toBeVisible();
@@ -109,24 +118,32 @@ test.describe('the studio', () => {
     await box.fill(changed);
     await expect(page.getByText(/No problems/)).toBeVisible();
     await page.getByLabel('Note (what changed, and why)').fill('Playwright change');
-    await page.getByRole('button', { name: 'Save as draft' }).click();
-    await expect(page.getByText(/Saved as version \d+, a draft/)).toBeVisible();
-    const version = Number(/version (\d+), a draft/.exec(await page.getByRole('status').first().innerText())?.[1]);
-    // The website still shows the old text until it is published.
+    await page.getByRole('button', { name: 'Open a pull request' }).click();
+    await expect(page.getByText(/Opened a pull request: .* \(branch studio\/vehicles\.help-\d{12}\)/)).toBeVisible();
+    // The change is a commit on a branch of the team's repository; nothing was stored in any registry.
+    const clone = join(here, '..', '.generated', 'repos', 'domain-vehicles');
+    const branch = /branch (studio\/vehicles\.help-\d+)/.exec(await page.getByRole('status').first().innerText())?.[1];
+    expect(branch).toBeTruthy();
+    expect(execFileSync('git', ['show', `${branch}:screens/vehicles/vehicles.help.json`], { cwd: clone, encoding: 'utf8' })).toContain('change its pages today');
+    expect(execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: clone, encoding: 'utf8' }).trim()).not.toBe(branch);
     const site = await browser.newPage();
     await signIn(site, WEB, 'Dana');
     await site.goto(`${WEB}/vehicles/help`);
     await expect(site.getByText('today')).toHaveCount(0);
-    await page.getByRole('button', { name: new RegExp(`Publish v${version}`) }).click();
-    await expect(page.getByText('Publishing: done.')).toBeVisible();
+    // The merge: CI releases the file to dev.
+    const released = await release(JSON.parse(changed));
+    expect(['created', 'live']).toContain(released.result);
     await site.goto(`${WEB}/vehicles/help`);
     await expect(site.getByText(/change its pages today/)).toBeVisible();
-    // Roll back by publishing the previous version.
+    // Roll back from the studio by making the earlier version live again.
+    await page.reload();
+    await page.getByRole('tab', { name: 'JSON' }).click();
     await page.getByRole('button', { name: /^Open v1$/ }).click();
     await page.getByRole('button', { name: 'Roll back to v1' }).click();
     await expect(page.getByText('Rolling back: done.')).toBeVisible();
     await site.goto(`${WEB}/vehicles/help`);
     await expect(site.getByText(/change its pages today/)).toHaveCount(0);
+    await site.close();
   });
 
   test('a team cannot change another team\'s screens', async ({ page }) => {
