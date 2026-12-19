@@ -15,9 +15,10 @@ node scripts/clone-all.mjs        # sdk, graph, screens, web, mobile and every d
 ```
 node scripts/stack.mjs build      # packages to the npm registry, images to the image registry (first time: several minutes)
 node scripts/stack.mjs up         # everything, and waits until it is ready   (npm run docker:up)
+node scripts/stack.mjs up --envs  # also a staging and a production screen service, to try promote and rollback
 node scripts/stack.mjs dev        # the same, with live changes                (npm run docker:dev)
 node scripts/stack.mjs debug      # dev, plus call logging and debugger ports  (npm run docker:debug)
-npm test                          # API, architecture and gateway tests
+npm test                          # API, architecture, gateway and environment tests (the last needs up --envs, else it is skipped)
 npm run test:browser              # pages and flows in a browser (PW_CHANNEL=msedge uses an installed Edge)
 node scripts/stack.mjs refresh graph   # after changing one repo
 node scripts/stack.mjs down | reset | status | logs [service] | repos
