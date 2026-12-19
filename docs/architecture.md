@@ -13,7 +13,7 @@ owner and its own way of shipping, and nothing shared except published packages 
 | `screens` | The screen service (a subgraph named `platform`), the screen registry, the Studio | Platform services team | Docker image (`screens`) |
 | `web` | The Next.js app | Experience team | Vercel project (Docker image for local use) |
 | `mobile` | The Expo app (and its browser build) | Experience team | App stores (Docker image for the browser build) |
-| `domain-vehicles` | Vehicles and drivers: a **Spring Boot service that is itself the subgraph**, its screens, its components | Vehicles team | Docker images (`vehicles`, `vehicles-publish`), npm package `@garage-teams/vehicles` |
+| `domain-vehicles` | Vehicles and drivers: a **Spring Boot service that is itself the subgraph**, its screens | Vehicles team | Docker images (`vehicles`, `vehicles-publish`) |
 | `domain-upkeep` | Upkeep: a **Node subgraph** in front of a Node service (the adapter pattern) | Upkeep team | Docker image (`upkeep`) |
 | `domain-parts` | Made with `npm create garage-domain parts`, to show a team joining | Parts team | Docker image (`parts`) |
 | `stack` | Runs all of it on one computer from the images; the cross-repo tests; these docs. No product code | Everyone | Not shipped |
@@ -56,7 +56,7 @@ Garage kept the screen service and the graph together; here they are two owners:
 | Screens, modules, app profiles, Studio | the screen service | `screen-service` (screens repo) |
 | "Would this schema break a screen that can still be shown?" | one function in the screen service | the registry **asks** the screen service (`POST /internal/graph-impact`, platform token only) and refuses when it cannot be answered |
 | Packages | `workspace:*`, and `vendor/*.tgz` in team repos | published to the npm registry, installed by version |
-| Team components in the apps | copied from sibling folders at build | `@garage-teams/<team>` packages, found by `garage-team-components` |
+| Team components in the apps | copied from sibling folders at build | `src/domains/<team>/` in the apps, described by a contract in the sdk; the app lists what it contains |
 | `garage publish` | one service | the schema to the subgraph registry, modules and screens to the screen service |
 | Vehicles | Node subgraph + Node service | one Spring Boot application |
 

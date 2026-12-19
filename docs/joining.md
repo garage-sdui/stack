@@ -50,25 +50,31 @@ no app repo at all. That is the usual case.
 
 ## 4. Custom components
 
-Put them in `components/web/*.tsx` and `components/native/*.tsx`, describe them in `components/components.json`,
-and publish them as an npm package:
+Use the core components first: most pages need nothing else. When a page needs one that does not exist, three
+things make it, and none needs another team's review:
 
-```
-npm run components:index    # writes components/web/index.ts and native/index.ts
-npm run components:publish  # publishes @garage-teams/<team>
-```
+1. **A contract** in the sdk: `contracts/<team>/<Name>.v1.json` says which props it takes, an example, and the
+   fallback an app without it draws (core components only). The contract's team owns its folder through
+   `CODEOWNERS`. Within a version a contract may only add optional props; anything else is `<Name>.v2`, and
+   both versions are drawn until no supported app lacks the new one. `pnpm contracts:gen` writes the core
+   contracts; the check in `@garage/contracts` refuses a change that breaks a screen already written.
+2. **The code** in the web and phone apps: `src/domains/<team>/<Name>.tsx`, owned by the team through `CODEOWNERS`.
+   A team folder may import the platform's packages and its own files only (`npm run check:domains`). The props
+   type comes from the contract (`@garage/contracts/props`). `npm run domains:index` registers the component
+   as `<team>.<Name>` and lists its id for server code. `npm run storybook` shows it without the whole stack
+   (`src/domains/<team>/<Name>.stories.tsx`).
+3. **A screen** that names it: `"type": "vehicles.VinCard"`. The checker knows it from the contract, so a screen
+   that names a component nobody has a contract for, or passes it a prop it does not take, is refused.
 
-`web`, `mobile` and the Studio list `@garage-teams/<team>` as a dependency. `garage-team-components` (run before
-each build) finds every installed team package and registers its components by name. The names must be
-declared in `components.json`, which the screen service checks: a team cannot replace a core component, and
-a screen that uses a component an older app does not have shows the component's fallback.
+An app says which components it contains: every request carries `ctx.components`, the ids of all of core and of
+the team components the build holds (`registeredIds()` in the browser; `src/componentIds.ts` for server code,
+which a test keeps equal to it). The screen service sends the fallback for any component missing from that list,
+and a team component it does send carries a core fallback too, in case the app lacks it after all. An app that
+sends no list is judged by its renderer version, as before; an older app that sends only the names of its team
+components (`ctx.teamComponents`) is understood too.
 
-A team component arrives with an app build, not with a renderer version, so the renderer version alone can't
-say whether an app has it. `garage-team-components` therefore also writes `src/team/types.ts`, the list of team
-component types the app was built with, and the app sends it as `ctx.teamComponents` with every screen
-request. The screen service sends the fallback for any team component missing from that list. A team component
-it does send carries a fallback made of core components, so if the app lacks it after all, the app's renderer
-draws that instead of nothing. An app that sends no list is judged by its renderer version only, as before.
+The Studio holds no team's component code: it shows a team component as its fallback and lists the contracts
+under Components. Open the website with `?preview=<space>` to see the real one.
 
 ## 5. Day-two changes
 

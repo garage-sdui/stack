@@ -96,7 +96,7 @@
     <li><strong>Make the repo.</strong> <code>npm create garage-domain parts</code> (add <code>-- --spring</code> for a Java service that is the subgraph).</li>
     <li><strong>Run it.</strong> From <code>stack</code>: <code>node scripts/stack.mjs build domain-parts</code>, then <code>up</code>. The stack finds the repo's <code>deploy/compose.yml</code>; its publish job registers the schema, module and screens.</li>
     <li><strong>Ask for what a team cannot grant itself.</strong> What people may do in the new area (an identity decision), and turning the module on in each app (a platform decision, made in the Studio, no deploy).</li>
-    <li><strong>Custom components only:</strong> publish <code>@garage-teams/&lt;team&gt;</code>; the app owners add the dependency.</li>
+    <li><strong>Custom components only:</strong> a contract in the sdk and code in <code>src/domains/&lt;team&gt;/</code> of the web and phone apps, owned by the team.</li>
   </ol>
   <p class="note">Most teams stop after step 2 and the Studio click in step 3: their pages use the platform's own components, so no app repo changes.</p>
 
