@@ -17,10 +17,6 @@ packages:
     access: $all
     publish: $all
     unpublish: $all
-  '@garage-teams/*':
-    access: $all
-    publish: $all
-    unpublish: $all
   'create-garage-domain':
     access: $all
     publish: $all

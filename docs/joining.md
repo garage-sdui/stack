@@ -43,7 +43,7 @@ From then on `node scripts/stack.mjs refresh domain-parts` rebuilds and replaces
 |---|---|---|---|
 | Say what people may do in the team's area (`parts:read`) | Identity | A real identity provider decides this. Locally the stack passes `deploy/permissions.json` to the stand-in, so it needs no one | In production: ask the identity team to add the permission to a role |
 | Turn the module on in an app (web, phone) | Platform | An app profile lists the modules the app has. A team cannot put itself in an app | The platform team adds the module in the Studio's **Profiles** page. No deploy |
-| Draw something the apps do not have yet (a custom component) | Team + app owners | The component is code that runs in the app | The team publishes `@garage-teams/<team>` (see below); the app owner adds the dependency |
+| Draw something the apps do not have yet (a custom component) | The team | The component is code that runs in the app | The team adds a contract in the sdk and the code under `src/domains/<team>/` in the apps, which it owns there (see below) |
 
 A team whose pages use only the platform's own components (headings, tables, forms, pagers…) touches
 no app repo at all. That is the usual case.

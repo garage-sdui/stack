@@ -101,19 +101,6 @@ function infra() {
   console.log('✓ npm registry on http://localhost:4873, image registry on localhost:5001');
 }
 
-/** Publishes the components a domain repo draws in the apps, once per version. */
-function publishComponents(name) {
-  const dir = join(workspace, name, 'components');
-  const file = join(dir, 'package.json');
-  if (!existsSync(file)) return;
-  const pkg = JSON.parse(readFileSync(file, 'utf8'));
-  const known = capture('npm', ['view', `${pkg.name}@${pkg.version}`, 'version', '--registry', 'http://localhost:4873/']);
-  if (known.status === 0 && known.stdout.trim() === pkg.version) return console.log(`· ${pkg.name}@${pkg.version} is already published`);
-  run('npm', ['run', 'components:index'], { cwd: join(workspace, name) });
-  run('npm', ['publish', '--registry', 'http://localhost:4873/'], { cwd: dir });
-  console.log(`✓ ${pkg.name}@${pkg.version} published`);
-}
-
 function build(only) {
   const names = repoNames().filter((n) => only.length === 0 || only.includes(n));
   infra();
@@ -122,7 +109,6 @@ function build(only) {
     run('npx', ['-y', 'pnpm@12.26.0', 'install'], { cwd: join(workspace, 'sdk') });
     run('npx', ['-y', 'pnpm@12.26.0', 'run', 'release'], { cwd: join(workspace, 'sdk') });
   }
-  for (const name of names.filter((n) => n.startsWith('domain-'))) publishComponents(name);
   for (const name of names) {
     if (name === 'sdk') continue;
     const manifest = JSON.parse(readFileSync(join(workspace, name, 'package.json'), 'utf8'));

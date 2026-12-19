@@ -20,7 +20,7 @@ owner and its own way of shipping, and nothing shared except published packages 
 
 No repo imports another. They meet in three places only:
 
-1. **npm packages** from `sdk` (and `@garage-teams/*` from the domains), installed from the registry.
+1. **npm packages** from `sdk`, installed from the registry.
 2. **The graph**: every subgraph is published to the subgraph registry; the gateway reads the combined graph.
 3. **HTTP calls with tokens**: apps call the gateway; the gateway calls the Router; the Router calls subgraphs.
 

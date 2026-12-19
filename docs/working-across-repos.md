@@ -8,7 +8,7 @@ says how the pieces are released, what to expect, and what keeps them from drift
 | Thing | How it is released | Who consumes it |
 |---|---|---|
 | `sdk` packages | `pnpm changeset` in the change; `pnpm version` writes versions and changelogs; `pnpm release` builds and publishes to the npm registry | every other repo, by a version range in its package.json |
-| Domain components | `npm run components:publish` in the domain repo (`@garage-teams/<team>`) | `web`, `mobile`, the Studio |
+| Domain components | code in `src/domains/<team>/` of `web` and `mobile` (a pull request there, owned by the team); the contract in `sdk/contracts/<team>/` | the apps; the screen service and Studio read the contract |
 | `graph`, `screens`, domains | `npm run image` builds and pushes an image; the deploy pipeline runs it | the environment |
 | `web` | a Vercel deploy of the repo | people |
 | `mobile` | an EAS build, then the app stores; the browser build is an image | people |
@@ -36,6 +36,10 @@ A new component used by a page crosses four repos:
 2. `web` and `mobile`: bump `@garage/components-web` / `components-native` (the bot's pull request), build.
 3. A domain repo (or the Studio): publish a screen that uses it, with a fallback for older apps.
 4. The apps ship (Vercel deploy: minutes; the phone app: a store review).
+
+A team's own component is smaller: a contract in `sdk/contracts/<team>/` (no release needed to publish a screen that
+uses it, once the contracts package is released), and the code in `web` and `mobile` under `src/domains/<team>/`, a
+pull request in repos where the team owns that folder. Nothing waits for another team to review it.
 
 The screen can go out before the apps do. It shows the fallback until the app has the component. That is
 why every component has a `since` version and a `fallback`.

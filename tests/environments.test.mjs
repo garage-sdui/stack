@@ -128,6 +128,17 @@ describe('environments', { skip }, () => {
     void base;
   });
 
+  it('has no preview spaces in production, and lets a team close only its own space', async () => {
+    const f = file('Preview test');
+    assert.equal((await api('prod', 'POST', '/previews/demo-prod/screens', { file: f })).status, 403);
+    assert.equal((await api('prod', 'DELETE', '/previews/demo-prod')).status, 403);
+    assert.equal((await api('dev', 'POST', '/previews/demo-owned/screens', { file: f })).status, 200);
+    const upkeep = (await (await fetch(`${IDENTITY}/service-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: 'team-upkeep', secret: 'local-team-secret' }) })).json()).token;
+    const other = await fetch(`${URLS.dev}/registry/previews/demo-owned`, { method: 'DELETE', headers: { authorization: `Bearer ${upkeep}` } });
+    assert.equal(other.status, 403, "another team may not close a team's space");
+    assert.equal((await api('dev', 'DELETE', '/previews/demo-owned')).json.removed > 0, true);
+  });
+
   it('refuses a promotion whose file does not match its hash, and one that would not work there', async () => {
     const bad = await api('staging', 'POST', '/releases', { file: file('x'), hash: `sha256:${'0'.repeat(64)}` });
     assert.equal(bad.status, 422);

@@ -119,7 +119,7 @@ test.describe('the studio', () => {
     await expect(page.getByText(/No problems/)).toBeVisible();
     await page.getByLabel('Note (what changed, and why)').fill('Playwright change');
     await page.getByRole('button', { name: 'Open a pull request' }).click();
-    await expect(page.getByText(/Opened a pull request: .* \(branch studio\/vehicles\.help-\d{12}\)/)).toBeVisible();
+    await expect(page.getByText(/Opened a pull request: .* \(branch studio\/vehicles\.help-\d{14}\)/)).toBeVisible();
     // The change is a commit on a branch of the team's repository; nothing was stored in any registry.
     const clone = join(here, '..', '.generated', 'repos', 'domain-vehicles');
     const branch = /branch (studio\/vehicles\.help-\d+)/.exec(await page.getByRole('status').first().innerText())?.[1];
