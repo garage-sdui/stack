@@ -3,7 +3,7 @@
 //
 //   node scripts/stack.mjs infra          start the npm registry and the image registry
 //   node scripts/stack.mjs build [repo…]  publish the packages and build and push the images (all repos, or the ones named)
-//   node scripts/stack.mjs up             start everything, and wait until it is ready
+//   node scripts/stack.mjs up             start everything, and wait until it is ready (--envs also starts staging and production screens)
 //   node scripts/stack.mjs dev [repo…]    the same, with live changes in the repos named (all, if none are)
 //   node scripts/stack.mjs debug [repo…]  dev, plus the calls between services in the logs and debugger ports
 //   node scripts/stack.mjs refresh <repo> build one repo again and replace only its containers
@@ -80,7 +80,9 @@ function compose(...args) {
     ...repos.flatMap((n) => ['-f', deployFile(n), ...(live.has(n) && existsSync(devFile(n)) ? ['-f', devFile(n)] : [])]),
     '-f', permissionsFile(),
   ];
-  return run('docker', ['compose', '-p', project, '--project-directory', stack, ...files, ...args]);
+  // The staging and production screen services are off unless asked for (--envs); down and status always include them.
+  const profile = process.env.GARAGE_ENVS === '1' ? ['--profile', 'envs'] : [];
+  return run('docker', ['compose', '-p', project, '--project-directory', stack, ...profile, ...files, ...args]);
 }
 
 function infra() {
@@ -222,7 +224,8 @@ function servicesOf(file) {
 const [command, ...args] = process.argv.slice(2);
 // --debug or --debug=graphql,http: what to print about the calls services make to each other. `debug` turns it on.
 const debugFlag = args.find((a) => a === '--debug' || a.startsWith('--debug='));
-const rest = args.filter((a) => a !== debugFlag);
+const rest = args.filter((a) => a !== debugFlag && a !== '--envs');
+if (args.includes('--envs') || ['down', 'reset', 'status', 'logs'].includes(command ?? '')) process.env.GARAGE_ENVS = '1';
 if (debugFlag || command === 'debug') process.env.GARAGE_DEBUG = debugFlag?.includes('=') ? debugFlag.split('=')[1] : 'graphql';
 switch (command) {
   case 'infra':

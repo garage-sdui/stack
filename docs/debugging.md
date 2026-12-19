@@ -102,6 +102,13 @@ container, the domain repos and web use `/app`.
 **IntelliJ or VS Code, Java:** a "Remote JVM Debug" configuration on `localhost:9500`. The service does not
 wait for the debugger (`suspend=n`). A rebuild after a Java change replaces the container, so attach again.
 
+## Staging and production on this computer
+
+`node scripts/stack.mjs up --envs` also starts `screens-staging` (5411) and `screens-prod` (5412), each with its
+own table, for trying `garage promote` and `garage rollback` (see joining.md, section 6). Ask a service which
+environment it is: `GET /registry/live` answers with `env`. `down`, `reset`, `status` and `logs` include them
+without the flag.
+
 ## Not covered
 
 - The phone app runs on the computer (Expo), not in Docker; use Expo's own tools.

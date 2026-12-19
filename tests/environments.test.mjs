@@ -1,0 +1,105 @@
+// Promotion between environments, on this computer: dev is the usual screen service; staging and production run
+// with `node scripts/stack.mjs up --envs`. Uses the team command line from domain-vehicles, as a team's CI does.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { describe, it, after } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const URLS = { dev: 'http://127.0.0.1:5410', staging: 'http://127.0.0.1:5411', prod: 'http://127.0.0.1:5412' };
+const IDENTITY = process.env.IDENTITY ?? 'http://127.0.0.1:5430';
+const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'domain-vehicles');
+const cli = join(repo, 'node_modules', '@garage', 'cli', 'dist', 'cli.js');
+// A screen the vehicles module lists. Dev gets its own file back at the end, so nothing else sees the test.
+const KEY = 'vehicles.help';
+const original = JSON.parse(readFileSync(join(repo, 'screens', 'vehicles', 'vehicles.help.json'), 'utf8'));
+
+const up = async (url) => (await fetch(`${url}/ready`).catch(() => ({ ok: false }))).ok;
+const missing = (await up(URLS.staging)) && (await up(URLS.prod)) ? false : 'staging and production are not running: node scripts/stack.mjs up --envs';
+const cliMissing = existsSync(cli) ? false : 'the team command line is not installed in domain-vehicles (npm install there)';
+const skip = missing || cliMissing || false;
+
+const run = Date.now();
+const file = (title) => ({ ...original, title: `${title} ${run}` });
+let bearer;
+const token = async () => (bearer ??= (await (await fetch(`${IDENTITY}/service-token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client: 'team-vehicles', secret: 'local-team-secret' }) })).json()).token);
+const api = async (env, method, path, body) => {
+  const r = await fetch(`${URLS[env]}/registry${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${await token()}` }, ...(body && { body: JSON.stringify(body) }) });
+  return { status: r.status, json: await r.json().catch(() => ({})) };
+};
+const garage = (...args) => {
+  try {
+    return execFileSync('node', [cli, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, GARAGE_TEAM_SECRET: 'local-team-secret' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (error) {
+    return `${error.stdout ?? ''}${error.stderr ?? ''}EXIT ${error.status}`;
+  }
+};
+const liveOf = async (env) => (await api(env, 'GET', '/live?module=vehicles')).json.screens?.find((s) => s.key === KEY);
+const versionsOf = async (env) => (await api(env, 'GET', `/screens/${KEY}`)).json.versions ?? [];
+
+describe('environments', { skip }, () => {
+  after(async () => {
+    for (const env of ['staging', 'prod']) {
+      await api(env, 'POST', `/screens/${KEY}/unpublish`, {});
+      await api(env, 'DELETE', `/screens/${KEY}?note=test`);
+    }
+    await api('dev', 'POST', '/releases', { file: original });
+  });
+
+  it('knows which environment each service is', async () => {
+    for (const [env, url] of Object.entries(URLS)) assert.equal((await api(env, 'GET', '/live')).json.env, env, url);
+  });
+
+  it('releases to dev with where it came from, and the same file again changes nothing', async () => {
+    const f = file('Env demo one');
+    const first = await api('dev', 'POST', '/releases', { file: f, provenance: { repo: 'acme/vehicles', commit: 'abc1234', pr: 7 } });
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.equal(first.json.result, 'created');
+    const again = await api('dev', 'POST', '/releases', { file: f, hash: first.json.hash });
+    assert.equal(again.json.result, 'same');
+    assert.equal((await versionsOf('dev')).find((v) => v.hash === first.json.hash).provenance.commit, 'abc1234');
+  });
+
+  it('shows what staging lacks, and promotes it with the same hash', async () => {
+    assert.match(garage('diff', '--from', 'dev', '--to', 'staging', 'vehicles'), /\+ vehicles\.help/);
+    const out = garage('promote', '--from', 'dev', '--to', 'staging', KEY);
+    assert.match(out, /vehicles\.help: live in staging/, out);
+    const dev = await liveOf('dev');
+    const staging = await liveOf('staging');
+    assert.equal(staging.hash, dev.hash);
+    assert.equal((await versionsOf('staging')).find((v) => v.hash === dev.hash).promotedFrom.env, 'dev');
+    assert.equal((await api('prod', 'GET', `/screens/${KEY}`)).status, 404, 'production has not got it yet');
+    assert.match(garage('promote', '--from', 'dev', '--to', 'staging', KEY), /Nothing to promote/);
+  });
+
+  it('promotes staging to production, which takes releases only', async () => {
+    const out = garage('promote', '--from', 'staging', '--to', 'prod', KEY);
+    assert.match(out, /live in prod/, out);
+    assert.equal((await liveOf('prod')).hash, (await liveOf('dev')).hash);
+    const created = await api('prod', 'POST', '/screens', { file: file('Typed in production') });
+    assert.equal(created.status, 403, 'a screen cannot be made in production by hand');
+    assert.equal((await api('prod', 'POST', `/screens/${KEY}/save`, { file: file('Typed in production'), baseVersion: 1 })).status, 403);
+  });
+
+  it('rolls production back without touching staging, and refuses a retired version', async () => {
+    const second = await api('dev', 'POST', '/releases', { file: file('Env demo two') });
+    assert.equal(second.json.result, 'created');
+    garage('promote', '--from', 'dev', '--to', 'staging', KEY);
+    garage('promote', '--from', 'staging', '--to', 'prod', KEY);
+    assert.equal((await liveOf('prod')).hash, second.json.hash);
+    const before = (await versionsOf('prod')).find((v) => v.hash !== second.json.hash).hash;
+    const back = garage('rollback', KEY, '--env', 'prod');
+    assert.match(back, /back on version 1/, back);
+    assert.equal((await liveOf('prod')).hash, before);
+    assert.equal((await liveOf('staging')).hash, second.json.hash, 'staging keeps the new version');
+    assert.equal((await api('prod', 'POST', `/screens/${KEY}/retire`, { version: 1 })).status, 422, 'the live version cannot be retired');
+  });
+
+  it('refuses a promotion whose file does not match its hash, and one that would not work there', async () => {
+    const bad = await api('staging', 'POST', '/releases', { file: file('x'), hash: `sha256:${'0'.repeat(64)}` });
+    assert.equal(bad.status, 422);
+    const query = await api('staging', 'POST', '/releases', { file: { ...file('Needs a field'), query: 'query { nothingLikeThis }' } });
+    assert.equal(query.status, 422, JSON.stringify(query.json));
+  });
+});

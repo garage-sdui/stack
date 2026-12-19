@@ -76,6 +76,32 @@ draws that instead of nothing. An app that sends no list is judged by its render
 - **A new page**: `npm run page:new -- parts.history --kind list --field items --columns name`, then `npm run check` and publish.
 - **A team leaves a subgraph down**: the gateway answers the page with the fields of the other teams and an error for that team's fields. One team's outage does not take the page down.
 
+## 6. Environments: release, promote, roll back
+
+A team's screens reach people in steps, and no step rebuilds anything.
+
+1. **Merge.** A merge to `main` runs `release.yml`, which runs `garage publish --env dev`. The screens are
+   checked against dev's graph and made live there, and each version records the repository, commit and pull
+   request it came from.
+2. **Promote.** `promote.yml` (started by hand from the Actions tab) runs `garage promote --from dev --to staging`,
+   then `--from staging --to prod`. It copies the live screens with their hashes: what was tested is what goes
+   on, and the target refuses a file whose hash is not the one it was told to expect. `--percent 10` sends it to
+   a tenth of people first. The GitHub environment named after the target holds the approval: put the team's
+   reviewers on `staging` and `prod` there.
+3. **Roll back.** `garage rollback vehicles.detail --env prod` moves the live pointer to the version before, in
+   seconds. A retired version cannot be rolled back to.
+
+`garage diff --from dev --to prod` shows what differs. Production takes releases, promotions and rollbacks only:
+a screen cannot be created or saved there by hand, and Studio does not write to it.
+
+The addresses of the environments are in `garage.config.json` under `environments` (these are the local ones);
+in CI they come from the variables `GARAGE_ENV_DEV_URL`, `GARAGE_ENV_STAGING_URL` and `GARAGE_ENV_PROD_URL`
+(and `GARAGE_ENV_<NAME>_IDENTITY_URL` where an environment signs in elsewhere).
+
+To try it on this computer: `node scripts/stack.mjs up --envs` starts a staging and a production screen
+service (ports 5411 and 5412, their own tables), then, from a domain repo,
+`npx garage promote --from dev --to staging --dry-run`. `tests/environments.test.mjs` does the whole round.
+
 ## A different language for the backend
 
 `--spring` makes the service a Spring Boot application that answers the gateway's GraphQL directly: no Express layer, one container, one fewer hop. See [A Spring Boot subgraph](spring-subgraph.md).
