@@ -368,6 +368,29 @@ describe('the platform', () => {
     assert.ok(!ids.some((id) => id.startsWith('core.')), 'core components are not team components');
   });
 
+  it('takes a query by its hash, asks for the text once, and still refuses a query that is too big', async () => {
+    const send = async (body) => {
+      const r = await fetch(GW, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await signIn('dana')}` }, body: JSON.stringify(body) });
+      return { status: r.status, body: await r.json() };
+    };
+    const { createHash } = await import('node:crypto');
+    const hashOf = (text) => createHash('sha256').update(text).digest('hex');
+    const extensions = (query) => ({ persistedQuery: { version: 1, sha256Hash: hashOf(query) } });
+    const query = `query Hash${Date.now()} { __typename }`;
+    const first = await send({ extensions: extensions(query) });
+    assert.equal(first.body.errors[0].extensions.code, 'PERSISTED_QUERY_NOT_FOUND');
+    const filed = await send({ query, extensions: extensions(query) });
+    assert.equal(filed.body.data.__typename, 'Query');
+    const byHash = await send({ extensions: extensions(query) });
+    assert.equal(byHash.body.data.__typename, 'Query', 'the hash alone is enough once the gateway has the query');
+    const wrong = await send({ query, extensions: extensions('{ other }') });
+    assert.equal(wrong.status, 400);
+    assert.equal(wrong.body.errors[0].extensions.code, 'PERSISTED_QUERY_HASH_MISMATCH');
+    const deep = `query { ${'a { '.repeat(14)}${'}'.repeat(14)} }`;
+    assert.match(JSON.stringify((await send({ query: deep, extensions: extensions(deep) })).body), /QUERY_TOO_BIG/);
+    assert.equal((await send({ extensions: extensions(deep) })).body.errors[0].extensions.code, 'PERSISTED_QUERY_NOT_FOUND', 'a query that was refused is not kept');
+  });
+
   it('refuses a screen that names a team component nobody has a contract for', async () => {
     const detail = await reg('sam', 'GET', '/screens/vehicles.help');
     const file = JSON.parse(JSON.stringify(detail.body.versions[0].file));

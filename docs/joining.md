@@ -62,7 +62,11 @@ things make it, and none needs another team's review:
    A team folder may import the platform's packages and its own files only (`npm run check:domains`). The props
    type comes from the contract (`@garage/contracts/props`). `npm run domains:index` registers the component
    as `<team>.<Name>` and lists its id for server code. `npm run storybook` shows it without the whole stack
-   (`src/domains/<team>/<Name>.stories.tsx`).
+   (`src/domains/<team>/<Name>.stories.tsx`). The same command checks the size of the folder: gzipped, with
+   react and the platform's packages left out, it must stay within `domains.budget.json` (20 KB for a team unless
+   the file says more; the platform team reviews that file, so raising it is a conversation, not a side effect).
+   A picture of every story is kept in the `stack` repo, so a change to how a component looks shows as a changed
+   picture to approve.
 3. **A screen** that names it: `"type": "vehicles.VinCard"`. The checker knows it from the contract, so a screen
    that names a component nobody has a contract for, or passes it a prop it does not take, is refused.
 
@@ -72,6 +76,13 @@ which a test keeps equal to it). The screen service sends the fallback for any c
 and a team component it does send carries a core fallback too, in case the app lacks it after all. An app that
 sends no list is judged by its renderer version, as before; an older app that sends only the names of its team
 components (`ctx.teamComponents`) is understood too.
+
+A fallback keeps a page drawable, but for some elements a stand-in is worse than no page: a price, a consent
+box, a pay button. A screen marks such an element `"essential": true`. An app that cannot draw that element
+itself (its renderer is too old, or it lacks the component) is not given that version: during a rollout it gets
+the live version, otherwise the newest older version that fits, and if none does it is told to update. A role's
+variant that needs it gives way to the default layout. The flag needs `@garage/cli` 0.8.2 or later to pass
+`garage check`.
 
 The Studio holds no team's component code: it shows a team component as its fallback and lists the contracts
 under Components. Open the website with `?preview=<space>` to see the real one.

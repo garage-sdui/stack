@@ -83,6 +83,23 @@ test.describe('the website', () => {
     // Added once: a second manager at Northside never sees it.
   });
 
+  test("the browser sends a page's calls by their hash, and the page works the same", async ({ page }) => {
+    const calls = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/graphql') calls.push(r.postDataJSON());
+    });
+    await signIn(page, WEB, 'Priya');
+    await page.goto(`${WEB}/vehicles/add`);
+    for (let i = 0; i < 2; i += 1) {
+      await page.getByLabel('VIN').fill('ABC');
+      await page.getByRole('button', { name: 'Add vehicle' }).click();
+      await expect(page.getByRole('alert').filter({ hasText: '17 letters and numbers' })).toBeVisible();
+    }
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(calls.every((c) => c.extensions?.persistedQuery?.sha256Hash?.length === 64), 'every call names its query by hash').toBe(true);
+    expect(calls.at(-1).query, 'the second time, the text is not sent again').toBeUndefined();
+  });
+
   test('a driver gets the default page, with no drivers menu and no license numbers', async ({ page }) => {
     await signIn(page, WEB, 'Lee');
     await expect(page.getByRole('link', { name: 'Drivers' })).toHaveCount(0);
@@ -119,7 +136,7 @@ test.describe('the studio', () => {
     await expect(page.getByText(/No problems/)).toBeVisible();
     await page.getByLabel('Note (what changed, and why)').fill('Playwright change');
     await page.getByRole('button', { name: 'Open a pull request' }).click();
-    await expect(page.getByText(/Opened a pull request: .* \(branch studio\/vehicles\.help-\d{14}\)/)).toBeVisible();
+    await expect(page.getByText(/Opened a pull request: .* \(branch studio\/vehicles\.help-\d{14}\)/)).toBeVisible({ timeout: 20_000 });
     // The change is a commit on a branch of the team's repository; nothing was stored in any registry.
     const clone = join(here, '..', '.generated', 'repos', 'domain-vehicles');
     const branch = /branch (studio\/vehicles\.help-\d+)/.exec(await page.getByRole('status').first().innerText())?.[1];

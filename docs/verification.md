@@ -128,3 +128,26 @@ Checked on the same computer after a full reset: every image built from the repo
 - **Teams on GitHub** (`@garage-sdui/vehicles` and so on, which `CODEOWNERS` names) do not exist yet.
 - **Known and left:** the website shows a preview banner in production although production ignores the space; the older `garage publish` (without `--env`) does not record where a version came from; deleting old versions is left open on purpose.
 
+# Part 3 (19 December 2026): essential elements, size budgets, story pictures, persisted queries
+
+Checked after the images of `graph`, `screens`, `web` and `mobile` were built again and replaced on the running stack. Each change was written test first and the test watched failing.
+
+| Where | What | Result |
+|---|---|---|
+| `sdk` | `essential` on a screen element, `missingEssential`, the renderer an essential element needs; the client side of persisted queries (a SHA-256 that matches Node's for short, long and non-ASCII text); `pickVersion` with `accepts` | screen-schema 47, registry 58 |
+| `screens` | a screen with an essential element is not served to an app without the component; a role's variant gives way to the default layout; a rolling version gives way to the live one; the live one to the newest older one that fits | screen service 46, Studio 15 |
+| `graph` | persisted queries at the edge, with a stand-in router: not found, then filed, then by hash; a wrong hash refused; a query that does not parse or is too deep is not kept; a GET by hash reaches the router as a POST of the plain query | gateway 29 |
+| `web`, `mobile` | the size of each team folder against `domains.budget.json` (a real esbuild bundle per folder, tests and stories left out, react and `@garage/*` left out); a story may import Storybook | web 29, mobile 24, `npm run check:domains` passes in both |
+| `stack` API tests | a query by its hash through the real gateway; an essential element in a preview space, the three answers (fallback, update required, drawn) | 75 passed |
+| `stack` browser tests | the website sends a form's call by its hash and, the second time, without the text; a picture of every story | 35 passed in Edge |
+
+**Found on the way:** `npm run check:domains` in `web` failed on the Storybook import in `VinCard.stories.tsx` (the import rule did not know stories); CI would have gone red. A story may now import Storybook; nothing else may. A review of my own change found that an essential element in a version being rolled out would have shown "update required" to an app that could have been given the live version; `pickVersion` now takes an `accepts` test, and the screen service passes one.
+
+**Slow starts.** Straight after images are replaced, or after the gateway tests stop and start a team's service, the first calls are slow. Three runs showed it: some API tests failed on the first run and passed on a rerun, the first browser test missed its 5-second wait once, and the Studio pull-request test (which waits on git in a clone) did too; that wait is now 20 seconds. Each passed alone and in the complete runs recorded above.
+
+**Not checked, or known:**
+- **Story pictures are for this operating system** (`win32`, Edge). On Linux the first run writes its own and fails once; run `npx playwright test stories --update-snapshots` there and commit the pictures.
+- **Persisted queries are a payload saving, not a safelist.** Any query that passes the edge's checks can be filed. A safelist (only queries built into the apps) needs a manifest step in the app builds and, in Apollo Router, a paid plan; the edge could do it later.
+- **The phone app sends by hash** but was checked by `tsc` and its web build, not on a phone. The website's server-side calls to the gateway (same network) still send the text.
+- **The size budget measures source bundled on its own**, not what the app's bundler ends up shipping after sharing code between teams. It catches growth; it is not a byte count of the page.
+- **`essential` is set by writing it in a screen file.** Studio's editor does not show a toggle for it.

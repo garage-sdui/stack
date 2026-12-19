@@ -148,6 +148,28 @@ describe('environments', { skip }, () => {
     assert.equal((await api('dev', 'DELETE', '/previews/demo-owned')).json.removed > 0, true);
   });
 
+  it('does not give an app that lacks a component the version of a screen that says it is essential', async () => {
+    const space = 'demo-essential';
+    const f = file('Essential test');
+    const card = { type: 'vehicles.VinCard', props: { vin: 'X' } };
+    const withCard = (essential) => ({ ...f, layout: { ...f.layout, elements: { ...f.layout.elements, card: { ...card, ...(essential && { essential: true }) }, [f.layout.root]: { ...f.layout.elements[f.layout.root], children: [...(f.layout.elements[f.layout.root].children ?? []), 'card'] } } } });
+    const person = (await (await fetch(`${IDENTITY}/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ person: 'dana' }) })).json()).token;
+    const view = async (components) => (await (await fetch('http://127.0.0.1:5400/graphql', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${person}` }, body: JSON.stringify({ query: 'query($id: ID!, $ctx: ClientContext!) { screen(id: $id, ctx: $ctx) { layout } }', variables: { id: KEY, ctx: { app: 'garage-web', platform: 'web', rendererVersion: '1.1.0', components, preview: space } } }) })).json());
+    const CORE = ['core.Stack.v1', 'core.Text.v1', 'core.Card.v1', 'core.Heading.v1', 'core.Details.v1'];
+    try {
+      assert.equal((await api('dev', 'POST', `/previews/${space}/screens`, { file: withCard(false) })).status, 200);
+      assert.equal((await view(CORE)).data.screen.layout.elements.card.type, 'Text', 'not essential: the fallback is shown');
+      assert.equal((await api('dev', 'POST', `/previews/${space}/screens`, { file: withCard(true) })).status, 200);
+      // The newest version is passed over, as for an app whose renderer is too old: the app gets the version before it (the one with the fallback).
+      const without = await view(CORE);
+      assert.equal(without.errors, undefined);
+      assert.equal(without.data.screen.layout.elements.card.type, 'Text', 'essential: an app without the card is given the older version, not the one that needs it');
+      assert.equal((await view([...CORE, 'vehicles.VinCard.v1'])).data.screen.layout.elements.card.type, 'vehicles.VinCard');
+    } finally {
+      await api('dev', 'DELETE', `/previews/${space}`);
+    }
+  });
+
   it('refuses a promotion whose file does not match its hash, and one that would not work there', async () => {
     const bad = await api('staging', 'POST', '/releases', { file: file('x'), hash: `sha256:${'0'.repeat(64)}` });
     assert.equal(bad.status, 422);
