@@ -159,26 +159,6 @@ describe('the platform', () => {
     assert.equal(ok.status, 200);
   });
 
-  it('refuses team components that would break or replace core ones', async () => {
-    const mod = (await reg('sam', 'GET', '/modules')).body.find((m) => m.id === 'vehicles');
-    const { id, version: _v, ...rest } = mod;
-    const body = (components) => ({ module: { id, ...rest }, components });
-    const good = { type: 'FuelCard', since: '1.0.0', fallback: { type: 'Text', props: {} }, propsSchema: { properties: {}, required: [] } };
-    for (const bad of [{ ...good, type: 'Stack' }, { ...good, since: 'x' }, { ...good, since: '9.9.9' }, { ...good, fallback: { type: 'Nope', props: {} } }]) {
-      const r = await reg('vera', 'PUT', '/modules/vehicles', body([bad]));
-      assert.equal(r.status, 422, JSON.stringify(bad));
-    }
-    // The team's real components are accepted for each of its modules (one team, two modules).
-    const seen = new Set();
-    const real = (await reg('sam', 'GET', '/components')).body.filter((c) => !seen.has(c.type) && seen.add(c.type)).map(({ module: _m, ...c }) => c);
-    for (const m of ['vehicles', 'drivers']) {
-      const modBody = (await reg('sam', 'GET', '/modules')).body.find((x) => x.id === m);
-      const { version: _ver, ...module } = modBody;
-      const ok = await reg('vera', 'PUT', `/modules/${m}`, { module, components: real });
-      assert.equal(ok.status, 200, `${m}: ${JSON.stringify(ok.body)}`);
-    }
-  });
-
   it('refuses a rollout share of 0 or 101, and a team touching another team\'s screen', async () => {
     const zero = await reg('vera', 'POST', '/screens/vehicles.help/publish', { version: 1, percent: 0 });
     assert.equal(zero.status, 422);
@@ -377,11 +357,27 @@ describe('the platform', () => {
     for (const service of ['gateway', 'screen-service', 'vehicles', 'upkeep-graph']) assert.ok(seen.includes(service), `${service} has a span in the trace (saw ${seen.join(', ') || 'nothing'})`);
   });
 
-  it('lists each team component once, even when a team publishes it with two modules', async () => {
+  it('lists the components teams own, from their contracts, once each', async () => {
     const list = (await reg('sam', 'GET', '/components')).body;
-    const types = list.map((c) => c.type);
-    assert.ok(types.length > 0, 'the team has components');
-    assert.deepEqual(types, [...new Set(types)], 'no component appears twice');
+    const ids = list.map((c) => c.id);
+    assert.ok(ids.includes('vehicles.VinCard.v1'), 'the vehicles team has its component');
+    assert.deepEqual(ids, [...new Set(ids)], 'no component appears twice');
+    assert.equal(list.find((c) => c.id === 'vehicles.VinCard.v1').type, 'vehicles.VinCard');
+    assert.equal(list.find((c) => c.id === 'vehicles.VinCard.v1').module, 'vehicles');
+    assert.ok(!ids.some((id) => id.startsWith('core.')), 'core components are not team components');
+  });
+
+  it('refuses a screen that names a team component nobody has a contract for', async () => {
+    const detail = await reg('sam', 'GET', '/screens/vehicles.help');
+    const file = JSON.parse(JSON.stringify(detail.body.versions[0].file));
+    file.layout.elements.a = { type: 'vehicles.NoSuchCard', props: { vin: 'X' } };
+    const r = await reg('vera', 'POST', '/check', { file });
+    assert.equal(r.status, 200);
+    assert.match(JSON.stringify(r.body.problems), /unknown component "vehicles\.NoSuchCard"/);
+    file.layout.elements.a = { type: 'vehicles.VinCard', props: { vin: 'X', colour: 'red' } };
+    assert.match(JSON.stringify((await reg('vera', 'POST', '/check', { file })).body.problems), /colour: unknown prop/);
+    file.layout.elements.a = { type: 'vehicles.VinCard', props: {} };
+    assert.match(JSON.stringify((await reg('vera', 'POST', '/check', { file })).body.problems), /vin: required/);
   });
 
   it('lets someone with view access preview and check a screen, but not save or publish', async () => {
