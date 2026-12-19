@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,4 +38,23 @@ test.describe('team component stories', () => {
     await page.goto(`${base}/iframe.html?id=vehicles-vincard--only-the-vin&viewMode=story`);
     await expect(page.getByText('Vehicle identification number')).toBeVisible();
   });
+});
+
+// A picture of every story, so a change that alters how a component looks shows up in the pull request as
+// a changed image to approve, not as a surprise later. The pictures are of this operating system (fonts are
+// drawn differently on each), so each system keeps its own: run with --update-snapshots to write them.
+const entries = existsSync(join(dist, 'index.json')) ? Object.values(JSON.parse(readFileSync(join(dist, 'index.json'), 'utf8')).entries) : [];
+test.describe('team component stories look the same', () => {
+  test('there are stories to look at', () => {
+    expect(entries.filter((e) => e.type === 'story').length).toBeGreaterThan(0);
+  });
+  for (const story of entries.filter((e) => e.type === 'story')) {
+    test(story.id, async ({ page }) => {
+      await page.setViewportSize({ width: 480, height: 360 });
+      await page.goto(`${base}/iframe.html?id=${story.id}&viewMode=story`);
+      await page.waitForFunction(() => (document.querySelector('#storybook-root')?.childElementCount ?? 0) > 0);
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page.locator('#storybook-root')).toHaveScreenshot(`${story.id}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.01 });
+    });
+  }
 });
