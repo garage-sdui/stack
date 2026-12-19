@@ -54,6 +54,13 @@ test.describe('the website', () => {
     await expect(open).toHaveText(['Screens']);
   });
 
+  test("a team's own component draws in the website, which was built with it", async ({ page }) => {
+    await signIn(page, WEB, 'Dana');
+    await page.goto(`${WEB}/vehicles/detail?id=v1`);
+    await expect(page.getByRole('figure', { name: /^Vehicle / })).toBeVisible();
+    await expect(page.getByText('Update the app to see this vehicle')).toHaveCount(0);
+  });
+
   test('a form shows its problems under the fields, then moves on once it works', async ({ page }) => {
     await signIn(page, WEB, 'Priya');
     await page.goto(`${WEB}/vehicles/add`);

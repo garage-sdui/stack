@@ -63,6 +63,13 @@ each build) finds every installed team package and registers its components by n
 declared in `components.json`, which the screen service checks: a team cannot replace a core component, and
 a screen that uses a component an older app does not have shows the component's fallback.
 
+A team component arrives with an app build, not with a renderer version, so the renderer version alone can't
+say whether an app has it. `garage-team-components` therefore also writes `src/team/types.ts`, the list of team
+component types the app was built with, and the app sends it as `ctx.teamComponents` with every screen
+request. The screen service sends the fallback for any team component missing from that list. A team component
+it does send carries a fallback made of core components, so if the app lacks it after all, the app's renderer
+draws that instead of nothing. An app that sends no list is judged by its renderer version only, as before.
+
 ## 5. Day-two changes
 
 - **A new field**: add it to `graph/schema.graphql`, run `npx garage check --remote` (against a running graph), publish. The registry refuses a change that removes a field (mark it `@deprecated` first) or that breaks a live screen version, and names the screen.

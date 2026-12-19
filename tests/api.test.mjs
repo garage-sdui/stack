@@ -97,6 +97,18 @@ describe('the platform', () => {
     assert.equal(now.screen.layout.elements.table.type, 'DataTable');
   });
 
+  it('sends a team component only to an app built with it, and keeps a core fallback on it', async () => {
+    const without = await screen('dana', 'vehicles.detail', { id: 'v1' }, { ...ctx, teamComponents: [] });
+    assert.equal(without.screen.layout.elements.vin.type, 'Text', 'an app without the vehicles package gets the fallback');
+    assert.equal(without.screen.layout.elements.vin.fallback, undefined);
+    const withIt = await screen('dana', 'vehicles.detail', { id: 'v1' }, { ...ctx, teamComponents: ['VinCard'] });
+    assert.equal(withIt.screen.layout.elements.vin.type, 'VinCard');
+    assert.equal(withIt.screen.layout.elements.vin.fallback?.type, 'Text', 'in case the app lacks it after all');
+    const unsaid = await screen('dana', 'vehicles.detail', { id: 'v1' });
+    assert.equal(unsaid.screen.layout.elements.vin.type, 'VinCard', 'an app that sends no list is judged by its renderer, as before');
+    assert.equal(unsaid.screen.layout.elements.vin.fallback?.type, 'Text');
+  });
+
   it('keeps a flagged part out while nobody has turned its flag on', async () => {
     const r = await screen('dana', 'upkeep.list');
     assert.equal(r.screen.layout.elements.insights, undefined);
