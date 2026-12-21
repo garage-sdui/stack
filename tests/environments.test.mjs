@@ -1,7 +1,8 @@
 // Promotion between environments, on this computer: dev is the usual screen service; staging and production run
 // with `node scripts/stack.mjs up --envs`. Uses the team command line from domain-vehicles, as a team's CI does.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -28,11 +29,12 @@ const api = async (env, method, path, body) => {
   const r = await fetch(`${URLS[env]}/registry${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${await token()}` }, ...(body && { body: JSON.stringify(body) }) });
   return { status: r.status, json: await r.json().catch(() => ({})) };
 };
-const garage = (...args) => {
+// Never block while the command runs: a blocked test cannot notice that a server closed an idle connection, and then reuses it.
+const garage = async (...args) => {
   try {
-    return execFileSync('node', [cli, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, GARAGE_TEAM_SECRET: 'local-team-secret' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    return (await promisify(execFile)('node', [cli, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, GARAGE_TEAM_SECRET: 'local-team-secret' } })).stdout;
   } catch (error) {
-    return `${error.stdout ?? ''}${error.stderr ?? ''}EXIT ${error.status}`;
+    return `${error.stdout ?? ''}${error.stderr ?? ''}EXIT ${error.code}`;
   }
 };
 const liveOf = async (env) => (await api(env, 'GET', '/live?module=vehicles')).json.screens?.find((s) => s.key === KEY);
@@ -65,19 +67,19 @@ describe('environments', { skip }, () => {
   });
 
   it('shows what staging lacks, and promotes it with the same hash', async () => {
-    assert.match(garage('diff', '--from', 'dev', '--to', 'staging', 'vehicles'), /\+ vehicles\.help/);
-    const out = garage('promote', '--from', 'dev', '--to', 'staging', KEY);
+    assert.match(await garage('diff', '--from', 'dev', '--to', 'staging', 'vehicles'), /\+ vehicles\.help/);
+    const out = await garage('promote', '--from', 'dev', '--to', 'staging', KEY);
     assert.match(out, /vehicles\.help: live in staging/, out);
     const dev = await liveOf('dev');
     const staging = await liveOf('staging');
     assert.equal(staging.hash, dev.hash);
     assert.equal((await versionsOf('staging')).find((v) => v.hash === dev.hash).promotedFrom.env, 'dev');
     assert.equal(await liveOf('prod'), undefined, 'production has not got it yet');
-    assert.match(garage('promote', '--from', 'dev', '--to', 'staging', KEY), /Nothing to promote/);
+    assert.match(await garage('promote', '--from', 'dev', '--to', 'staging', KEY), /Nothing to promote/);
   });
 
   it('promotes staging to production, which takes releases only', async () => {
-    const out = garage('promote', '--from', 'staging', '--to', 'prod', KEY);
+    const out = await garage('promote', '--from', 'staging', '--to', 'prod', KEY);
     assert.match(out, /live in prod/, out);
     assert.equal((await liveOf('prod')).hash, (await liveOf('dev')).hash);
     // There is no way to make or save a screen by hand, here or anywhere: a merge releases it.
@@ -90,10 +92,10 @@ describe('environments', { skip }, () => {
     const firstHash = (await liveOf('prod')).hash;
     const second = await api('dev', 'POST', '/releases', { file: file('Env demo two') });
     assert.equal(second.json.result, 'created');
-    garage('promote', '--from', 'dev', '--to', 'staging', KEY);
-    garage('promote', '--from', 'staging', '--to', 'prod', KEY);
+    await garage('promote', '--from', 'dev', '--to', 'staging', KEY);
+    await garage('promote', '--from', 'staging', '--to', 'prod', KEY);
     assert.equal((await liveOf('prod')).hash, second.json.hash);
-    const back = garage('rollback', KEY, '--env', 'prod');
+    const back = await garage('rollback', KEY, '--env', 'prod');
     assert.match(back, /is back on version \d+/, back);
     assert.equal((await liveOf('prod')).hash, firstHash);
     assert.equal((await liveOf('staging')).hash, second.json.hash, 'staging keeps the new version');
@@ -101,7 +103,7 @@ describe('environments', { skip }, () => {
     assert.equal((await api('prod', 'POST', `/screens/${KEY}/retire`, { version: liveVersion })).status, 422, 'the live version cannot be retired');
     const other = (await versionsOf('prod')).find((v) => v.version !== liveVersion && v.status !== 'retired');
     assert.equal((await api('prod', 'POST', `/screens/${KEY}/retire`, { version: other.version })).status, 200);
-    const refused = garage('rollback', KEY, '--env', 'prod', '--to', String(other.version));
+    const refused = await garage('rollback', KEY, '--env', 'prod', '--to', String(other.version));
     assert.match(refused, new RegExp(`version ${other.version} is retired`), refused);
   });
 
@@ -109,31 +111,31 @@ describe('environments', { skip }, () => {
     const meta = async (env) => (await api(env, 'GET', `/screens/${KEY}`)).json.meta;
     const hashes = async (env) => Object.fromEntries((await versionsOf(env)).map((v) => [v.version, v.hash]));
     const base = await api('dev', 'POST', '/releases', { file: file('Rollout base') });
-    garage('promote', '--from', 'dev', '--to', 'staging', KEY);
+    await garage('promote', '--from', 'dev', '--to', 'staging', KEY);
     const stagingBase = (await meta('staging')).liveVersion;
     const next = await api('dev', 'POST', '/releases', { file: file('Rollout next') });
-    const out = garage('promote', '--from', 'dev', '--to', 'staging', '--percent', '50', KEY);
+    const out = await garage('promote', '--from', 'dev', '--to', 'staging', '--percent', '50', KEY);
     assert.match(out, /rolling out to 50% in staging/, out);
     let m = await meta('staging');
     assert.equal(m.liveVersion, stagingBase, 'everyone is still on the old version');
     assert.equal(m.rolling.percent, 50);
     assert.equal((await hashes('staging'))[m.rolling.version], next.json.hash);
-    assert.match(garage('rollout', KEY, '--env', 'staging', '--percent', '90'), /rolling out to 90%/);
+    assert.match(await garage('rollout', KEY, '--env', 'staging', '--percent', '90'), /rolling out to 90%/);
     assert.equal((await meta('staging')).rolling.percent, 90);
-    assert.match(garage('rollout', KEY, '--env', 'staging', '--percent', '100'), /is live for everyone/);
+    assert.match(await garage('rollout', KEY, '--env', 'staging', '--percent', '100'), /is live for everyone/);
     m = await meta('staging');
     assert.equal(m.rolling, undefined);
     assert.equal((await hashes('staging'))[m.liveVersion], next.json.hash);
     // A second rollout, stopped: everyone stays where they were.
     await api('dev', 'POST', '/releases', { file: file('Rollout last') });
-    garage('promote', '--from', 'dev', '--to', 'staging', '--percent', '10', KEY);
+    await garage('promote', '--from', 'dev', '--to', 'staging', '--percent', '10', KEY);
     const live = (await meta('staging')).liveVersion;
     assert.ok((await meta('staging')).rolling, 'a rollout is on');
-    assert.match(garage('rollout', KEY, '--env', 'staging', '--stop'), /the rollout is stopped/);
+    assert.match(await garage('rollout', KEY, '--env', 'staging', '--stop'), /the rollout is stopped/);
     m = await meta('staging');
     assert.equal(m.rolling, undefined);
     assert.equal(m.liveVersion, live);
-    assert.match(garage('rollout', KEY, '--env', 'staging', '--stop'), /Nothing is rolling out/);
+    assert.match(await garage('rollout', KEY, '--env', 'staging', '--stop'), /Nothing is rolling out/);
     void base;
   });
 

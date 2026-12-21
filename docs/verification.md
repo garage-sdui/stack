@@ -180,6 +180,6 @@ Found by looking at what a new computer would do, and fixed:
 - **A lockfile's checksum of a platform package was that of the computer that wrote it.** `build` and `install` now use this computer's registry for them, then restore the lockfiles. Reproduced in a container before the fix.
 - **As one repository, the Studio had no copy of a team folder to commit in.** It makes one.
 
-CLEAN_RESULT
+**Checked from nothing** (Windows, one repository assembled by `make-monorepo.mjs`, an empty npm registry and empty data, images built with no cache, the platform checksums in the lockfiles deliberately wrong): `build` passed in 10 minutes, all 24 containers became ready, API tests 88 of 88, browser tests 35 of 35. The first API run was 86 of 88: one test still called the removed file-seeding route, and the environments test blocked while the command line ran and then reused a closed connection. Both tests were fixed and the suite rerun.
 
 **Not checked:** a Mac, Apple silicon, a network that inspects HTTPS (the builds take no extra certificate), a company npm registry.

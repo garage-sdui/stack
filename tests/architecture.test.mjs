@@ -93,7 +93,7 @@ describe('the subgraph registry', () => {
     const liveFile = original.versions.find((v) => v.version === original.meta.liveVersion).file;
     let probeVersion;
     try {
-      const made = await screens('vera', 'POST', '/screens-from-file', { file: { ...liveFile, query: `{ ${probe} }` }, live: true });
+      const made = await screens('vera', 'POST', '/releases', { file: { ...liveFile, query: `{ ${probe} }` } });
       assert.equal(made.status, 200, text(made.body));
       probeVersion = (await screens('vera', 'GET', '/screens/vehicles.help')).body.meta.liveVersion;
       // The field is deprecated, so taking it away is allowed by the graph's own rule: only the screen stands in the way.
@@ -102,14 +102,12 @@ describe('the subgraph registry', () => {
       assert.match(text(refused.body), /would break/);
       assert.match(text(refused.body), new RegExp(`vehicles\\.help version ${probeVersion}`));
     } finally {
-      // Back to the real screen, as the newest version too (the studio opens the newest), and the version with the probe retired.
-      await screens('vera', 'POST', '/screens-from-file', { file: liveFile, live: true });
+      // Back to the real screen alone: the version with the probe would otherwise be the newest, which the Studio opens.
       if (probeVersion) {
-        await screens('vera', 'POST', '/screens/vehicles.help/retire', { version: probeVersion });
-        const latest = (await screens('vera', 'GET', '/screens/vehicles.help')).body.meta.latestVersion;
-        const saved = await screens('vera', 'POST', '/screens/vehicles.help/save', { file: liveFile, baseVersion: latest, note: 'Back to the real screen after a test' });
-        if (saved.status === 200) await screens('vera', 'POST', '/screens/vehicles.help/publish', { version: saved.body.version ?? latest + 1 });
+        await screens('vera', 'POST', '/screens/vehicles.help/unpublish', {});
+        await screens('vera', 'DELETE', '/screens/vehicles.help?note=test');
       }
+      assert.equal((await screens('vera', 'POST', '/releases', { file: liveFile })).status, 200, 'the real screen is back');
     }
     assert.equal((await graph('vera', 'PUT', '/graph/vehicles', { sdl: mine.sdl, url: mine.url })).status, 200, 'once nothing shows the screen, the field may go');
   });
