@@ -1,3 +1,4 @@
+import { ALL_COMPONENTS } from './components.mjs';
 import { readFile } from 'node:fs/promises';
 // What the gateway must do, whatever joins the subgraphs behind it. Runs against the stack in Docker, after api.test.mjs.
 // Some of these stop a container and start it again, and the last one uses up one person's requests for a minute.
@@ -10,8 +11,8 @@ const GW = process.env.GATEWAY ?? 'http://127.0.0.1:5400/graphql';
 const IDENTITY = process.env.IDENTITY ?? 'http://127.0.0.1:5430';
 const SUBGRAPHS = process.env.SUBGRAPHS ?? 'http://127.0.0.1:5405';
 const SCREENS = process.env.SCREENS ?? 'http://127.0.0.1:5410';
-const ctx = { app: 'garage-web', platform: 'web', rendererVersion: '1.1.0' };
-const SCREEN = 'query($id: ID!, $params: JSON, $ctx: ClientContext!) { screen(id: $id, params: $params, ctx: $ctx) { id layout data problems { path reason } } }';
+const ctx = { app: 'garage-web', platform: 'web', rendererVersion: '1.1.0', components: ALL_COMPONENTS };
+const SCREEN = 'query($id: ID!, $params: JSON, $ctx: ClientContext!) { screen(id: $id, params: $params, ctx: $ctx) { id layout problems { path reason } } }';
 
 const tokens = {};
 const signIn = async (person) => (tokens[person] ??= (await (await fetch(`${IDENTITY}/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ person }) })).json()).token);

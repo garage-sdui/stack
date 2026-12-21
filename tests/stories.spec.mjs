@@ -49,7 +49,9 @@ test.describe('team component stories look the same', () => {
     expect(entries.filter((e) => e.type === 'story').length).toBeGreaterThan(0);
   });
   for (const story of entries.filter((e) => e.type === 'story')) {
-    test(story.id, async ({ page }) => {
+    test(story.id, async ({ page }, testInfo) => {
+      // A first run on a new operating system has nothing to compare with: say so, rather than fail.
+      test.skip(!existsSync(testInfo.snapshotPath(`${story.id}.png`)) && testInfo.config.updateSnapshots === 'missing', 'no pictures for this operating system yet: npx playwright test stories --update-snapshots');
       await page.setViewportSize({ width: 480, height: 360 });
       await page.goto(`${base}/iframe.html?id=${story.id}&viewMode=story`);
       await page.waitForFunction(() => (document.querySelector('#storybook-root')?.childElementCount ?? 0) > 0);

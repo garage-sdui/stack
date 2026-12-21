@@ -7,6 +7,7 @@
 //   node scripts/stack.mjs dev [repo…]    the same, with live changes in the repos named (all, if none are)
 //   node scripts/stack.mjs debug [repo…]  dev, plus the calls between services in the logs and debugger ports
 //   node scripts/stack.mjs refresh <repo> build one repo again and replace only its containers
+//   node scripts/stack.mjs install <repo> npm install on this computer, for running that repo outside Docker (after build)
 //   node scripts/stack.mjs down           stop everything (data stays)
 //   node scripts/stack.mjs reset          stop everything and delete its data
 //   node scripts/stack.mjs status         what is running
@@ -20,6 +21,9 @@
 // --debug on up or dev prints the calls services make to each other (graphql, the default; http; or all):
 // node scripts/stack.mjs dev --debug=all.
 import { spawnSync } from 'node:child_process';
+import { check as checkVersions } from './check-versions.mjs';
+import { fromRegistry, useLocalChecksums } from './lock-checksums.mjs';
+import { studioRepo } from './studio-repos.mjs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,13 +77,11 @@ function permissionsFile() {
   return out;
 }
 
-/** A clone of each domain repo, for the Studio to commit on a branch in (it has no GitHub here). Made once, from the repo next to this one. */
+/** A copy of each domain repo, for the Studio to commit on a branch in (it has no GitHub here). Made once, from the folder next to this one. */
 function studioClones() {
   const dir = join(stack, '.generated', 'repos');
   mkdirSync(dir, { recursive: true });
-  for (const name of repoNames().filter((n) => n.startsWith('domain-') && existsSync(join(workspace, n, '.git')) && !existsSync(join(dir, n, '.git')))) {
-    run('git', ['clone', '--quiet', '--local', join(workspace, name), join(dir, name)]);
-  }
+  for (const name of repoNames().filter((n) => n.startsWith('domain-') && !existsSync(join(dir, n, '.git')))) studioRepo(join(workspace, name), join(dir, name));
   process.env.GARAGE_REPOS_DIR = dir;
 }
 
@@ -101,7 +103,7 @@ function infra() {
   console.log('✓ npm registry on http://localhost:4873, image registry on localhost:5001');
 }
 
-function build(only) {
+async function build(only) {
   const names = repoNames().filter((n) => only.length === 0 || only.includes(n));
   infra();
   // Packages first: every repo after the sdk installs from the registry.
@@ -109,6 +111,17 @@ function build(only) {
     run('npx', ['-y', 'pnpm@12.26.0', 'install'], { cwd: join(workspace, 'sdk') });
     run('npx', ['-y', 'pnpm@12.26.0', 'run', 'release'], { cwd: join(workspace, 'sdk') });
   }
+  // A pin the sdk no longer publishes would install only on the computer that made it: say so before building.
+  const stale = checkVersions(workspace);
+  if (stale.length > 0) {
+    for (const p of stale) console.error(`✗ ${p}`);
+    console.error('Fix with: node scripts/check-versions.mjs --write, then install in each repo named.');
+    process.exit(1);
+  }
+  // The platform packages were built here: point the lockfiles at them for the build, and put the files back.
+  const restore = await useLocalChecksums(workspace, names.filter((n) => n !== 'sdk'), fromRegistry('http://localhost:4873'));
+  process.on('exit', restore);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130));
   for (const name of names) {
     if (name === 'sdk') continue;
     const manifest = JSON.parse(readFileSync(join(workspace, name, 'package.json'), 'utf8'));
@@ -116,15 +129,28 @@ function build(only) {
     console.log(`\n== image: ${name}`);
     run('npm', ['run', 'image'], { cwd: join(workspace, name) });
   }
+  restore();
+}
+
+/** npm install in a repo that installs the platform packages, with this computer's checksums for them. */
+async function install(name) {
+  if (!name || !existsSync(join(workspace, name, 'package-lock.json'))) {
+    console.error(`Say which repo: ${repoNames().filter((n) => existsSync(join(workspace, n, 'package-lock.json'))).join(', ')}`);
+    process.exit(1);
+  }
+  const restore = await useLocalChecksums(workspace, [name], fromRegistry('http://localhost:4873'));
+  process.on('exit', restore);
+  run('npm', ['install'], { cwd: join(workspace, name) });
+  restore();
 }
 
 /** After changing one repo: build its images again and replace only its containers. */
-function refresh(name) {
+async function refresh(name) {
   if (!name || !repoNames().includes(name) || !existsSync(deployFile(name))) {
     console.error(`Say which repo runs here: ${repoNames().filter((n) => existsSync(deployFile(n))).join(', ')}`);
     process.exit(1);
   }
-  build([name]);
+  await build([name]);
   const services = servicesOf(deployFile(name));
   compose('up', '-d', '--no-deps', ...services);
   console.log(`✓ ${name} replaced: ${services.join(', ')}`);
@@ -229,7 +255,7 @@ switch (command) {
     infra();
     break;
   case 'build':
-    build(rest);
+    await build(rest);
     break;
   case 'up':
     await up();
@@ -241,7 +267,10 @@ switch (command) {
     await dev(true, rest);
     break;
   case 'refresh':
-    refresh(rest[0]);
+    await refresh(rest[0]);
+    break;
+  case 'install':
+    await install(rest[0]);
     break;
   case 'down':
     compose('down', '--remove-orphans');

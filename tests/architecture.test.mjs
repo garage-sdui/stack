@@ -1,6 +1,7 @@
 // What changed when the platform became several repos: the subgraph registry (graph repo) owns the graph and
 // asks the screen service (screens repo) before it accepts a schema, and a Java service is a subgraph by itself.
 // Runs against the stack (node scripts/stack.mjs up first).
+import { ALL_COMPONENTS } from './components.mjs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -169,8 +170,8 @@ describe('the vehicles subgraph, which is a Spring Boot service', () => {
 describe('a team that joined later', () => {
   // domain-parts was made with `npm create garage-domain parts` and nothing else in any repo was touched:
   // the stack found its deploy file, and its publish job registered the subgraph, the module and the screen.
-  const ctx = { app: 'garage-web', platform: 'web', rendererVersion: '1.1.0' };
-  const SCREEN = 'query($id: ID!, $ctx: ClientContext!) { screen(id: $id, ctx: $ctx) { id version layout data problems { path reason } } }';
+  const ctx = { app: 'garage-web', platform: 'web', rendererVersion: '1.1.0', components: ALL_COMPONENTS };
+  const SCREEN = 'query($id: ID!, $ctx: ClientContext!) { screen(id: $id, ctx: $ctx) { id version layout problems { path reason } } }';
   const screenAs = async (person, id) => (await (await post(GATEWAY, { query: SCREEN, variables: { id, ctx } }, { authorization: `Bearer ${await signIn(person)}` })).json());
 
   it('has its subgraph, module and screen in the platform', async () => {

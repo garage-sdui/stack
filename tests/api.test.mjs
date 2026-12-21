@@ -1,4 +1,5 @@
 // Runs against the stack in Docker (node scripts/stack.mjs up first). Talks to the gateway the way the apps do.
+import { ALL_COMPONENTS } from './components.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { before, describe, it } from 'node:test';
@@ -9,7 +10,7 @@ const IDENTITY = process.env.IDENTITY ?? 'http://127.0.0.1:5430';
 const SCREENS = process.env.SCREENS ?? 'http://127.0.0.1:5410';
 // The graph belongs to the subgraph registry; screens and modules to the screen service.
 const SUBGRAPHS = process.env.SUBGRAPHS ?? 'http://127.0.0.1:5405';
-const ctx = { app: 'garage-web', platform: 'web', rendererVersion: '1.1.0' };
+const ctx = { app: 'garage-web', platform: 'web', rendererVersion: '1.1.0', components: ALL_COMPONENTS };
 
 const tokens = {};
 const signIn = async (person) => (tokens[person] ??= (await (await fetch(`${IDENTITY}/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ person }) })).json()).token);
@@ -17,7 +18,7 @@ const gql = async (person, query, variables = {}, headers = {}) => {
   const r = await fetch(GW, { method: 'POST', headers: { 'content-type': 'application/json', ...(person && { authorization: `Bearer ${await signIn(person)}` }), ...headers }, body: JSON.stringify({ query, variables }) });
   return { status: r.status, body: await r.json().catch(() => ({})) };
 };
-const SCREEN = 'query($id: ID!, $params: JSON, $ctx: ClientContext!) { screen(id: $id, params: $params, ctx: $ctx) { id version variant params layout data problems { path reason } info } }';
+const SCREEN = 'query($id: ID!, $params: JSON, $ctx: ClientContext!) { screen(id: $id, params: $params, ctx: $ctx) { id version variant params layout problems { path reason } info } }';
 const screen = async (person, id, params = {}, c = ctx) => {
   const r = await gql(person, SCREEN, { id, params, ctx: c });
   return { ...r, screen: r.body.data?.screen, error: r.body.errors?.[0] };
@@ -43,7 +44,6 @@ describe('the platform', () => {
 
   it('shows each business only its own vehicles', async () => {
     const dana = await screen('dana', 'vehicles.list');
-    assert.equal(dana.screen.data, null, 'an app is sent the finished screen, not the raw data');
     assert.equal(rowsOf(dana).length, 3);
     assert.ok(rowsOf(dana).every((v) => ['v1', 'v2', 'v3'].includes(v.id)));
     const priya = await screen('priya', 'vehicles.list');
@@ -110,22 +110,11 @@ describe('the platform', () => {
     const withIt = await screen('dana', 'vehicles.detail', { id: 'v1' }, { ...ctx, components: ['core.Text.v1', 'vehicles.VinCard.v1'] });
     assert.equal(withIt.screen.layout.elements.vin.type, 'vehicles.VinCard');
     assert.equal(withIt.screen.layout.elements.vin.fallback?.type, 'Text', 'in case the app lacks it after all');
-    const unsaid = await screen('dana', 'vehicles.detail', { id: 'v1' });
-    assert.equal(unsaid.screen.layout.elements.vin.type, 'vehicles.VinCard', 'an app that sends no list is judged by its renderer, as before');
-    assert.equal(unsaid.screen.layout.elements.vin.fallback?.type, 'Text');
-  });
-
-  it('understands an older app that names its team components', async () => {
-    const named = await screen('dana', 'vehicles.detail', { id: 'v1' }, { ...ctx, teamComponents: ['VinCard'] });
-    assert.equal(named.screen.layout.elements.vin.type, 'vehicles.VinCard');
-    const other = await screen('dana', 'vehicles.detail', { id: 'v1' }, { ...ctx, teamComponents: ['Other'] });
-    assert.equal(other.screen.layout.elements.vin.type, 'Text');
   });
 
   it('keeps a flagged part out while nobody has turned its flag on', async () => {
     const r = await screen('dana', 'upkeep.list');
     assert.equal(r.screen.layout.elements.insights, undefined);
-    assert.equal(r.screen.data, null, 'nor is the data only the removed part used');
   });
 
   it('refuses a screen from the wrong module, and an unknown one', async () => {
