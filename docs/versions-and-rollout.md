@@ -41,9 +41,9 @@ Production takes releases only: nothing can be created, saved, seeded or deleted
 
 `garage preview --space my-change` puts this commit's screens in a space of their own. Add `?preview=my-change` to the website's address. Only a request that names the space sees them; production ignores it; it expires after seven days; only the owning team or the platform can close it (`--close`).
 
-## Without environments
+## Without `--env`
 
-`garage publish` (no `--env`) still works on a developer's stack: a new screen is live, a changed one is a draft, `--live` makes it live, `--rollout 10` sends it to 10%. It does not record where a version came from.
+`garage publish` releases to the screen service the command line points at (on your computer, the stack's). It does the same steps: schema, module files, then every screen released. A share of people first is `promote --percent` or `rollout`.
 
 ## Changes at the same moment
 

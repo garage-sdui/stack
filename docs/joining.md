@@ -73,9 +73,8 @@ things make it, and none needs another team's review:
 An app says which components it contains: every request carries `ctx.components`, the ids of all of core and of
 the team components the build holds (`registeredIds()` in the browser; `src/componentIds.ts` for server code,
 which a test keeps equal to it). The screen service sends the fallback for any component missing from that list,
-and a team component it does send carries a core fallback too, in case the app lacks it after all. An app that
-sends no list is judged by its renderer version, as before; an older app that sends only the names of its team
-components (`ctx.teamComponents`) is understood too.
+and a team component it does send carries a core fallback too, in case the app lacks it after all. The list is
+required.
 
 An app is sent a finished screen. A screen file says where each value comes from
 (`{ "$state": "/vehicle/name" }`); the screen service puts the value there, in words for the person's locale (a

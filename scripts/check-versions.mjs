@@ -29,6 +29,9 @@ export function versionProblems(current, repos) {
   ]);
 }
 
+/** Does a pnpm workspace let our own packages in at once? By default pnpm refuses anything published in the last day. */
+export const excludesPlatform = (workspaceYaml) => /^\s*- ['"]@garage\/\*['"]\s*$/m.test(workspaceYaml);
+
 export const withCurrent = (text, current) => text.replace(/("(@garage\/[a-z-]+)": ")\^[0-9][0-9A-Za-z.-]*"/g, (all, start, name) => (current[name] ? `${start}^${current[name]}"` : all));
 
 const workspace = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -54,7 +57,12 @@ function consumers(root = workspace) {
 }
 
 export function check(root = workspace) {
-  return versionProblems(current(root), consumers(root));
+  const repos = consumers(root);
+  const refused = repos.flatMap(({ name }) => {
+    const file = join(root, name, 'pnpm-workspace.yaml');
+    return existsSync(file) && !excludesPlatform(readFileSync(file, 'utf8')) ? [`${name}: pnpm-workspace.yaml must list '@garage/*' under minimumReleaseAgeExclude, or a new computer cannot install them for a day`] : [];
+  });
+  return [...versionProblems(current(root), repos), ...refused];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

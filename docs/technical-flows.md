@@ -68,7 +68,7 @@ The answer:
     } } }
 ```
 
-There is no raw data beside it: `screen.data` is deprecated and always empty.
+No raw data travels beside it: the values are in the layout.
 
 ### When a part fails
 

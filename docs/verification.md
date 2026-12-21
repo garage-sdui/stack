@@ -169,3 +169,17 @@ Checked after the images of `graph`, `screens`, `web` and `mobile` were built ag
 - A table or list cell that is needed both as it is and formatted (the same field opens the row and is shown with a format) keeps its format for the app.
 - A page saved on a phone before this change has no values in it and shows dashes until it loads again.
 - Changing a filter still asks for the whole screen again, now with the values inside the layout.
+
+# Part 5 (22 December 2026): ready for a fresh computer
+
+Code kept for earlier versions of this project was removed: the older apps' component fields (every app now sends its component list), the empty `screen.data` field, the team-published component lists, seeding screens from files, and the second `garage publish` path (`--live`, `--rollout`). Fallbacks, `essential` and rollouts stay.
+
+Found by looking at what a new computer would do, and fixed:
+
+- **Team repos pinned platform versions that a new npm registry would not have**, so their images would not build. `scripts/check-versions.mjs` now stops `build` when a pin is out of step, and the scaffolder templates are tested for the same.
+- **A lockfile's checksum of a platform package was that of the computer that wrote it.** `build` and `install` now use this computer's registry for them, then restore the lockfiles. Reproduced in a container before the fix.
+- **As one repository, the Studio had no copy of a team folder to commit in.** It makes one.
+
+CLEAN_RESULT
+
+**Not checked:** a Mac, Apple silicon, a network that inspects HTTPS (the builds take no extra certificate), a company npm registry.

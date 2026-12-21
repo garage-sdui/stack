@@ -82,7 +82,7 @@ Open a pull request. Merging runs `garage publish --env dev` (the workflows are 
 npm run publish:local
 ```
 
-A **new** screen is live at once. A **changed** one is saved as a draft; `npx garage publish --live` makes it live, or `npx garage publish --env dev` releases it as CI would.
+It releases every screen: new and changed ones are live at once, unchanged ones stay as they are.
 
 Then promote it: `npx garage diff --from dev --to staging`, `npx garage promote --from dev --to staging`. See [versions and rollout](versions-and-rollout.md).
 
