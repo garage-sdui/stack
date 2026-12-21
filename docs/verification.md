@@ -151,3 +151,21 @@ Checked after the images of `graph`, `screens`, `web` and `mobile` were built ag
 - **The phone app sends by hash** but was checked by `tsc` and its web build, not on a phone. The website's server-side calls to the gateway (same network) still send the text.
 - **The size budget measures source bundled on its own**, not what the app's bundler ends up shipping after sharing code between teams. It catches growth; it is not a byte count of the page.
 - **`essential` is set by writing it in a screen file.** Studio's editor does not show a toggle for it.
+
+# Part 4 (21 December 2026): finished values, and `essential` for data that failed
+
+| Where | What | Result |
+|---|---|---|
+| `sdk` | `finishLayout`: values put into props and formatted per locale, hidden parts left out, form starting values, only the fields a table or list shows, failed data named per element and for essential ones; views and renderer draw what they are sent | screen-schema 69, renderer 8 |
+| `screens` | a stand-in gateway: finished values, locale, a part that failed, an essential part that failed (unavailable, forbidden, or a failure with no path); the publish check refuses `essential` on an element with children | screen service 49, Studio 15 |
+| `web`, `mobile` | `tsc`, tests, size budget | web 29, mobile 24 |
+| `stack` | API tests read values from the layout and check no raw data is sent; with Upkeep stopped, a page whose recalls are essential is not shown | 75 passed |
+| `stack` | browser tests | 35 passed in Edge |
+
+**What changed for apps:** `screen.data` is deprecated and always empty (the graph only grows, so the field stays). `problems` is still sent, but apps no longer ask for it.
+
+**Known:**
+- A value that depends on the person's typing is still looked up and formatted by the app.
+- A table or list cell that is needed both as it is and formatted (the same field opens the row and is shown with a format) keeps its format for the app.
+- A page saved on a phone before this change has no values in it and shows dashes until it loads again.
+- Changing a filter still asks for the whole screen again, now with the values inside the layout.

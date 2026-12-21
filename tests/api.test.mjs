@@ -22,6 +22,8 @@ const screen = async (person, id, params = {}, c = ctx) => {
   const r = await gql(person, SCREEN, { id, params, ctx: c });
   return { ...r, screen: r.body.data?.screen, error: r.body.errors?.[0] };
 };
+/** The rows of a page's table, as an app is sent them. */
+const rowsOf = (r) => r.screen.layout.elements.table.props.rows;
 const ACTION = 'mutation($input: RunActionInput!, $ctx: ClientContext!) { runAction(input: $input, ctx: $ctx) { ok message fieldProblems { field message } navigate { screen params } refresh } }';
 
 describe('the platform', () => {
@@ -41,41 +43,44 @@ describe('the platform', () => {
 
   it('shows each business only its own vehicles', async () => {
     const dana = await screen('dana', 'vehicles.list');
-    assert.equal(dana.screen.data.vehicles.rows.length, 3);
-    assert.ok(dana.screen.data.vehicles.rows.every((v) => ['v1', 'v2', 'v3'].includes(v.id)));
+    assert.equal(dana.screen.data, null, 'an app is sent the finished screen, not the raw data');
+    assert.equal(rowsOf(dana).length, 3);
+    assert.ok(rowsOf(dana).every((v) => ['v1', 'v2', 'v3'].includes(v.id)));
     const priya = await screen('priya', 'vehicles.list');
-    assert.equal(priya.screen.data.vehicles.rows.length, 2);
-    assert.ok(priya.screen.data.vehicles.rows.every((v) => ['v4', 'v5'].includes(v.id)));
+    assert.equal(rowsOf(priya).length, 2);
+    assert.ok(rowsOf(priya).every((v) => ['v4', 'v5'].includes(v.id)));
     const stranger = await screen('priya', 'vehicles.detail', { id: 'v1' });
-    assert.ok(stranger.error || stranger.screen.data.vehicle === null || stranger.screen.data.vehicle === undefined, 'Priya must not see a Northside vehicle');
+    assert.ok(stranger.error || !/F-150/.test(JSON.stringify(stranger.screen.layout)), 'Priya must not see a Northside vehicle');
   });
 
   it('joins data from two teams on one page, and keeps the page when a field cannot be shown', async () => {
     const r = await screen('dana', 'vehicles.detail', { id: 'v1' });
     assert.equal(r.screen.variant, 'manager');
-    assert.equal(r.screen.data.vehicle.name, '2013 Ford F-150');
-    assert.ok(r.screen.data.vehicle.recalls.length > 0, 'recalls come from the upkeep team');
-    assert.ok(Array.isArray(r.screen.data.vehicle.serviceRequests));
-    assert.equal(r.screen.data.vehicle.specs.fuel, 'Gasoline');
+    const el = r.screen.layout.elements;
+    assert.equal(el.head.props.text, '2013 Ford F-150');
+    assert.ok(el.recalls.props.rows.length > 0, 'recalls come from the upkeep team');
+    assert.ok(Array.isArray(el.requests.props.rows));
+    assert.equal(el.fuel.props.value, 'Gasoline');
+    assert.match(el.odometer.props.value, /^[\d,]+ mi$/, 'a number arrives already in words');
+    assert.equal(el.odometer.props.format, undefined);
+    assert.equal(JSON.stringify(r.screen.layout).includes('"$state":"/vehicle'), false, 'nothing is left for the app to look up');
   });
 
   it('gives a driver the default layout, with no license numbers or costs', async () => {
     const r = await screen('lee', 'vehicles.detail', { id: 'v1' });
     assert.equal(r.screen.variant, null);
-    assert.equal(JSON.stringify(r.screen).includes('costPerMile'), false);
+    assert.equal(r.screen.layout.elements.cost, undefined);
     const drivers = await screen('lee', 'drivers.list');
     assert.equal(drivers.error?.extensions?.code, 'FORBIDDEN');
     const mine = await screen('lee', 'vehicles.mine');
-    assert.equal(mine.screen.data.myVehicle.id, 'v1');
+    assert.equal(mine.screen.layout.elements.service.props.params.vehicleId, 'v1');
   });
 
   it('removes what a person may not see, and the data only it used', async () => {
     const manager = await screen('dana', 'drivers.detail', { id: 'd1' });
-    assert.equal(manager.screen.data.driver.licenseNumber, 'TX-48210937');
-    const el = manager.screen.layout.elements;
-    assert.ok(el.license);
+    assert.equal(manager.screen.layout.elements.license.props.value, 'TX-48210937');
     const p = await screen('dana', 'vehicles.list', { search: 'tesla' });
-    assert.equal(p.screen.data.vehicles.rows.length, 1);
+    assert.equal(rowsOf(p).length, 1);
   });
 
   it('adds a vehicle once, however many times the button is pressed, and says what is wrong per field', async () => {
@@ -120,7 +125,7 @@ describe('the platform', () => {
   it('keeps a flagged part out while nobody has turned its flag on', async () => {
     const r = await screen('dana', 'upkeep.list');
     assert.equal(r.screen.layout.elements.insights, undefined);
-    assert.equal(r.screen.data.requestStats, undefined, 'the data only the removed part used is not sent');
+    assert.equal(r.screen.data, null, 'nor is the data only the removed part used');
   });
 
   it('refuses a screen from the wrong module, and an unknown one', async () => {
@@ -186,7 +191,7 @@ describe('the platform', () => {
     assert.ok(results.some((x) => x?.ok), JSON.stringify(results));
     const again = await run();
     assert.equal(again.body.data.runAction.ok, true);
-    const list = (await screen('priya', 'vehicles.list')).screen.data.vehicles.rows.filter((v) => v.vin === '5YJSA1E26HF000337');
+    const list = rowsOf(await screen('priya', 'vehicles.list')).filter((v) => v.vin === '5YJSA1E26HF000337');
     assert.equal(list.length, 1);
   });
 

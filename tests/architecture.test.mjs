@@ -170,7 +170,7 @@ describe('a team that joined later', () => {
   // domain-parts was made with `npm create garage-domain parts` and nothing else in any repo was touched:
   // the stack found its deploy file, and its publish job registered the subgraph, the module and the screen.
   const ctx = { app: 'garage-web', platform: 'web', rendererVersion: '1.1.0' };
-  const SCREEN = 'query($id: ID!, $ctx: ClientContext!) { screen(id: $id, ctx: $ctx) { id version data problems { path reason } } }';
+  const SCREEN = 'query($id: ID!, $ctx: ClientContext!) { screen(id: $id, ctx: $ctx) { id version layout data problems { path reason } } }';
   const screenAs = async (person, id) => (await (await post(GATEWAY, { query: SCREEN, variables: { id, ctx } }, { authorization: `Bearer ${await signIn(person)}` })).json());
 
   it('has its subgraph, module and screen in the platform', async () => {
@@ -197,9 +197,9 @@ describe('a team that joined later', () => {
   it("shows each business its own items, through the same gateway as everyone else's pages", async () => {
     const dana = await screenAs('dana', 'parts.home');
     assert.equal(dana.errors, undefined, text(dana.errors));
-    assert.deepEqual(dana.data.screen.data.items.rows.map((r) => r.name), ['First item', 'Second item']);
+    assert.deepEqual(dana.data.screen.layout.elements.table.props.rows.map((r) => r.name), ['First item', 'Second item']);
     const priya = await screenAs('priya', 'parts.home');
-    assert.deepEqual(priya.data.screen.data.items.rows.map((r) => r.name), ['Harbor item']);
+    assert.deepEqual(priya.data.screen.layout.elements.table.props.rows.map((r) => r.name), ['Harbor item']);
   });
 
   it("cannot touch another team's part of the graph or screens", async () => {

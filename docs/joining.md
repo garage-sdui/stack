@@ -77,11 +77,19 @@ and a team component it does send carries a core fallback too, in case the app l
 sends no list is judged by its renderer version, as before; an older app that sends only the names of its team
 components (`ctx.teamComponents`) is understood too.
 
+An app is sent a finished screen. A screen file says where each value comes from
+(`{ "$state": "/vehicle/name" }`); the screen service puts the value there, in words for the person's locale (a
+`format` becomes "42,000 mi"), leaves out what does not show, and says on the element that needed it when
+something could not be loaded. Only what a person types (`$bindState`, and anything read from the form) is left
+for the app. A new format or date style is therefore a server change. Teams write screen files as before.
+
 A fallback keeps a page drawable, but for some elements a stand-in is worse than no page: a price, a consent
 box, a pay button. A screen marks such an element `"essential": true`. An app that cannot draw that element
 itself (its renderer is too old, or it lacks the component) is not given that version: during a rollout it gets
 the live version, otherwise the newest older version that fits, and if none does it is told to update. A role's
-variant that needs it gives way to the default layout. The flag needs `@garage/cli` 0.8.2 or later to pass
+variant that needs it gives way to the default layout. It covers the data as well: if a value an essential element
+shows could not be loaded, the page is not shown at all, and says it is not available (or that the person may
+not open it), instead of showing without it. The flag needs `@garage/cli` 0.8.2 or later to pass
 `garage check`.
 
 The Studio holds no team's component code: it shows a team component as its fallback and lists the contracts
