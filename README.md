@@ -28,6 +28,8 @@ The repos sit next to this folder (`../graph`, `../web`, `../domain-vehicles`, â
 `deploy/compose.yml` takes part; `domain-*` repos are found by name. Needs Docker, Node 24+ and, to build the
 Java service outside Docker, Java 21 and Maven (the image build needs neither).
 
+**New here?** Open [docs/how-it-works.html](docs/how-it-works.html) in a browser for an illustrated tour, then follow [getting started](docs/getting-started.md). All documents: [docs/README.md](docs/README.md).
+
 - [How it is put together](docs/architecture.md)
 - [How a team joins](docs/joining.md)
 - [Working across repos](docs/working-across-repos.md)
